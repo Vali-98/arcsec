@@ -1,0 +1,24 @@
+#pragma once
+#include "renderer.h"
+#include "video_player.h"
+#include <wrl/client.h>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+// Decode every reference picture, but present only the latest completed image.
+// Vsync must never hold up the TLS reader or cursor/status packets.
+class FramePresenter {
+public:
+    FramePresenter(Renderer&,HWND,const PlayerOptions&,std::atomic<bool>&,std::atomic<unsigned>&);
+    ~FramePresenter();
+    void submit(IMFSample*,unsigned,unsigned);
+private:
+    struct Frame {Microsoft::WRL::ComPtr<IMFSample> sample;unsigned width=0,height=0;};
+    void run();
+    Renderer& renderer;HWND window;PlayerOptions options;
+    std::atomic<bool>& stopping;std::atomic<unsigned>& presented;
+    std::mutex mutex;std::condition_variable changed;Frame latest;bool quit=false;
+    std::thread thread;
+};

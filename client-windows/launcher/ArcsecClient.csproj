@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ArcsecClient</AssemblyName>
+    <RootNamespace>Arcsec</RootNamespace>
+    <Version>0.1.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../build/assets/arcsec.ico</ApplicationIcon>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(ArcsecDeveloperTools)' == 'true'">
+    <DefineConstants>$(DefineConstants);ARCSEC_DEV_TOOLS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ArcsecDeveloperTools)' != 'true'">
+    <Page Remove="Views/DeveloperPage.xaml"/>
+    <Compile Remove="Views/DeveloperPage.xaml.cs"/>
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="../../assets/arcsec.svg" Link="Assets/arcsec.svg" />
+    <Resource Include="../../build/assets/arcsec.ico" Link="Assets/arcsec.ico" />
+    <EmbeddedResource Include="../../build/windows/Release/ArcsecStream.exe" LogicalName="Arcsec.Native.Stream" Condition="Exists('../../build/windows/Release/ArcsecStream.exe')"/>
+  </ItemGroup>
+</Project>

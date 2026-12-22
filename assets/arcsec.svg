@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Arcsec">
+  <defs>
+    <path id="a" fill-rule="evenodd" d="M13 13 H87 V93 H71 V67 H29 V93 H13 Z M29 29 H71 V59 H29 Z"/>
+  </defs>
+  <g transform="matrix(1 0.5 0 1 54 18)">
+    <use href="#a" fill="#8EC5FF" stroke="#8EC5FF" stroke-width="6" stroke-linejoin="round"/>
+  </g>
+  <g transform="matrix(1 0.5 0 1 46 22)">
+    <use href="#a" fill="#0A2463" stroke="#0A2463" stroke-width="8.4" stroke-linejoin="round"/>
+    <use href="#a" fill="#1E56D6" stroke="#1E56D6" stroke-width="6" stroke-linejoin="round"/>
+  </g>
+</svg>

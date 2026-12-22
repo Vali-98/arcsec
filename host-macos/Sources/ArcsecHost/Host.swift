@@ -1,0 +1,81 @@
+import AppKit
+import ScreenCaptureKit
+import VideoToolbox
+import Network
+
+// Video state is confined to queue; peers use networkQueue and input uses
+// inputQueue. One video encode/send at a time:
+// busy captures are skipped BEFORE encoding, so reference frames stay intact.
+// Pipeline mutations are serialized on queue; display work runs on MainActor
+// and returns updates through queue.sync/async before frames are enabled.
+final class Host: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    let queue = DispatchQueue(label: "arcsec.video",qos:.userInteractive)
+    let networkQueue = DispatchQueue(label:"arcsec.network",qos:.userInteractive)
+    let inputQueue = DispatchQueue(label:"arcsec.input",qos:.userInteractive)
+    lazy var input = InputInjector(queue: inputQueue)
+    var inputSessions: [UUID:InputSession] = [:]
+    var listener: NWListener?
+    var identity: HostIdentity?
+    let pairing = PairingStore()
+    var authenticatedConnection: NWConnection?
+    var connection: NWConnection?
+    var peers: [UUID: NWConnection] = [:]
+    var authenticatedPeers: Set<UUID> = []
+    var fileSessions: [UUID: SharedFilesSession] = [:]
+    let audio = SystemAudioCapture()
+    var audioPending = 0
+    var encoder: VTCompressionSession?
+    var encoderGeneration = 0
+    var configuredConnection: NWConnection?
+    var configuring = false
+    var configurationTask: Task<Void,Never>?
+    var lifecycleEpoch = 0
+    var stoppingHost = false
+    var pendingSettings: (StreamSettings, NWConnection)?
+    let displays = SessionDisplay()
+    var stream: SCStream?
+    var timer: DispatchSourceTimer?
+    var busy = false
+    var latestCapture: CVPixelBuffer?
+    var pendingCapture: CVPixelBuffer?
+    var cursor:CursorPublisher?
+    @MainActor var capturedDisplay:CGDirectDisplayID=0
+    var cursorBusy=false
+    var pendingCursor:Data?
+    var forceKey = true
+    var sequence: UInt64 = 0
+    var sent = 0
+    var skipped = 0
+    var lastStats = Date()
+    var loggedSource = false
+    var width = 1920, height = 1080, bitrate = 12
+    let testPattern = CommandLine.arguments.contains("--test-pattern")
+    let captureNV12 = CommandLine.arguments.contains("--capture-nv12")
+    let captureRec709 = CommandLine.arguments.contains("--capture-rec709")
+    let encodeRec709 = CommandLine.arguments.contains("--encode-rec709")
+
+    func start() async throws {
+        try await prepare()
+        try await startHosting()
+    }
+    func prepare() async throws {
+        inputQueue.sync{input.reportPermission()}
+        if identity == nil { identity = try HostIdentity() }
+    }
+    func startHosting() async throws {
+        if networkQueue.sync(execute:{listener != nil}){return}
+        queue.sync{stoppingHost=false;lifecycleEpoch += 1}
+        if testPattern {
+            let source = DispatchSource.makeTimerSource(queue: queue)
+            source.schedule(deadline: .now(), repeating: .nanoseconds(16_666_667))
+            source.setEventHandler { [weak self] in self?.generatePattern() }
+            timer = source
+            source.resume()
+            log("Synthetic 1080p test source started")
+        }
+        try await withCheckedThrowingContinuation { (continuation:CheckedContinuation<Void,Error>) in
+            networkQueue.async {do {if self.listener == nil {try self.startListener()};continuation.resume()}catch{continuation.resume(throwing:error)}}
+        }
+    }
+
+}
