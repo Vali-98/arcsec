@@ -23,7 +23,7 @@ public partial class MainWindow
     {
         var window=new MainWindow();window.loadingOptions=true;
         window.profile.Name="Mac mini";window.ProfileNameBox.Text="Mac mini";window.AddressBox.Text="192.0.2.10";
-        window.loadingOptions=false;return window;
+        window.loadingOptions=false;window.hostAvailable=true;window.RefreshConnectionActions();return window;
     }
     public static MainWindow AdvancedPreview(){var window=ProfilePreview();window.AdvancedOptions.IsExpanded=true;return window;}
     public static MainWindow SingleFilePreview(bool subfolder=false)

@@ -11,6 +11,22 @@ internal static class UiChecks
     static void Require(bool condition,string message){if(!condition)throw new IOException(message);}
     public static int Run()
     {
+        Require(HostAvailability.IsAvailable(new NativeResult(2,"PAIRING_REQUIRED="+new string('A',64))),"A completed TLS probe must mark the host reachable.");
+        Require(!HostAvailability.IsAvailable(new NativeResult(1,"ERROR: Cannot connect")) &&
+            !HostAvailability.IsAvailable(new NativeResult(0,"Host available")) &&
+            !HostAvailability.IsAvailable(new NativeResult(2,"PAIRING_REQUIRED="+new string('Z',64))),"Failed or malformed probes must not expose Connect.");
+        using(var cancelled=new CancellationTokenSource())
+        {
+            cancelled.Cancel();
+            try{HostAvailability.ProbeAsync("127.0.0.1",1,cancelled.Token).GetAwaiter().GetResult();throw new IOException("Cancelled availability check ran.");}
+            catch(OperationCanceledException){}
+        }
+        var offline=new MainWindow();
+        try{Require(offline.ConnectButton.Visibility==Visibility.Collapsed,"Connect must stay hidden until a host probe succeeds.");}
+        finally{offline.Close();}
+        var online=MainWindow.AdvancedPreview();
+        try{Require(online.ConnectButton.Visibility==Visibility.Visible,"A reachable host must expose Connect.");}
+        finally{online.Close();}
         var latency=new LatencyWarning();
         Require(!latency.Update(90),"One latency spike must not show a warning.");
         Require(latency.Update(70),"Sustained latency must show a warning.");

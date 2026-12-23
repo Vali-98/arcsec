@@ -30,13 +30,15 @@
   </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style x:Key="ConnectionExpander" TargetType="Expander">
+  <Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Focusable" Value="False"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander">
    <StackPanel><ContentPresenter ContentSource="Header"/><ContentPresenter x:Name="Body" ContentSource="Content" Visibility="Collapsed"/></StackPanel>
    <ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="Body" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style x:Key="ConnectionHeader" TargetType="ToggleButton">
+  <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
   <Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton"><Border x:Name="Face" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8" Padding="0"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#8C9BAF"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="#232931"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent" BorderThickness="0" Padding="0"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter>
  </Style>
 </ResourceDictionary>

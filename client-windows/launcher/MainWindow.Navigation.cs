@@ -25,7 +25,7 @@ public partial class MainWindow
         HideDeveloperPage();
         ConnectionsPage.Visibility=settings?Visibility.Collapsed:Visibility.Visible;
         SettingsPage.Visibility=settings?Visibility.Visible:Visibility.Collapsed;
-        PageTitle.Text=settings?"Settings":"Connection";
+        PageTitle.Text=settings?"Settings":"Connect";
         RefreshConnectionActions();
         ConnectionsNav.Background=settings?Brushes.Transparent:new SolidColorBrush(Color.FromRgb(37,53,65));
         SettingsNav.Background=settings?new SolidColorBrush(Color.FromRgb(37,53,65)):Brushes.Transparent;
@@ -35,7 +35,7 @@ public partial class MainWindow
         var showActions=ConnectionsPage.Visibility==Visibility.Visible;
         ConnectionActions.Visibility=showActions?Visibility.Visible:Visibility.Collapsed;
         var streaming=busy&&connected;
-        ConnectButton.Visibility=showActions&&!busy?Visibility.Visible:Visibility.Collapsed;
+        ConnectButton.Visibility=showActions&&!busy&&hostAvailable?Visibility.Visible:Visibility.Collapsed;
         CancelConnectionButton.Visibility=showActions&&busy&&!streaming?Visibility.Visible:Visibility.Collapsed;
         DisconnectButton.Visibility=showActions&&streaming?Visibility.Visible:Visibility.Collapsed;
     }

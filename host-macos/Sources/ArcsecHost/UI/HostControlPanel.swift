@@ -35,6 +35,7 @@ struct HostControlPanel:View {
                 Toggle("Start at login",isOn:Binding(get:{model.loginEnabled},set:{model.setLogin($0)})).toggleStyle(.switch)
                 if model.loginNeedsApproval{HStack{Text("Approval required in Login Items.").font(.system(size:12)).foregroundStyle(muted);Spacer();Button("Open Login Items"){model.openLoginSettings()}}}
                 Toggle("Start hosting when the app opens",isOn:$model.autoHost).toggleStyle(.switch)
+                Toggle("Keep Mac awake while hosting",isOn:$model.keepAwakeWhileHosting).toggleStyle(.switch)
             }
             card{
                 Text("Host").font(.system(size:18,weight:.semibold))
@@ -43,6 +44,13 @@ struct HostControlPanel:View {
                 Divider()
                 HStack{Text("Screen Recording").frame(width:155,alignment:.leading);Text(CGPreflightScreenCaptureAccess() ? "Allowed":"Required").foregroundStyle(muted);Spacer();Button("Open settings"){model.openPermissions("Privacy_ScreenCapture")}}
                 HStack{Text("Accessibility").frame(width:155,alignment:.leading);Text(AXIsProcessTrusted() ? "Allowed":"Required").foregroundStyle(muted);Spacer();Button("Open settings"){model.openPermissions("Privacy_Accessibility")}}
+            }
+            card{
+                Text("Alt+Tab").font(.system(size:18,weight:.semibold))
+                Toggle("Enable window switcher",isOn:$model.altTabEnabled).toggleStyle(.switch)
+                Picker("Mode",selection:$model.altTabMode){ForEach(SwitcherMode.allCases){mode in Text(mode.label).tag(mode)}}.disabled(!model.altTabEnabled)
+                Text("Option+Tab on Mac. Alt+Tab with immersive keyboard on Windows.").font(.system(size:12)).foregroundStyle(muted)
+                if !model.switcherStatus.isEmpty{Text(model.switcherStatus).font(.system(size:12)).foregroundStyle(muted)}
             }
             card{Text("Diagnostics").font(.system(size:18,weight:.semibold));Button("Open logs"){model.openLogs()}}
         }

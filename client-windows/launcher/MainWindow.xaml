@@ -33,7 +33,7 @@
            </Grid>
           </ToggleButton>
           <StackPanel x:Name="ConnectionActions" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-           <Button x:Name="ConnectButton" Content="Connect" Style="{StaticResource Primary}" Click="Connect_Click" MinWidth="130"/>
+           <Button x:Name="ConnectButton" Content="Connect" Visibility="Collapsed" Style="{StaticResource Primary}" Click="Connect_Click" MinWidth="130"/>
            <Button x:Name="CancelConnectionButton" Content="Cancel" Visibility="Collapsed" Style="{StaticResource Secondary}" Click="Connect_Click" MinWidth="130"/>
            <Button x:Name="DisconnectButton" Content="Disconnect" Visibility="Collapsed" Style="{StaticResource DisconnectAction}" Click="Connect_Click" MinWidth="130"/>
           </StackPanel>

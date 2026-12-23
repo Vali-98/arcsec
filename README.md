@@ -12,6 +12,8 @@ Stream a headless Mac mini to a Windows PC. Currently in alpha (0.1.0).
 - Mac cursor display with Host, Client, or Scaled cursor sizing.
 - Mac audio muted while streaming and restored on disconnect.
 - Mac hosting controls and optional start at login.
+- Keep the Mac awake while hosting, including between connections.
+- Optional Mac window switcher with horizontal previews or an alphabetical list.
 - Stream notifications and a high-latency indicator.
 - Native Windows client (WPF/Direct3D) and Mac host (SwiftUI/AppKit).
 
@@ -34,7 +36,7 @@ The default client build requires the [x64 .NET 10 Desktop Runtime](https://dotn
 1. Open ArcsecHost on the Mac. Enable Screen & System Audio Recording,
    Accessibility, and incoming firewall connections when prompted.
 2. Start hosting. Expand the computer card in ArcsecClient to enter the Mac address.
-3. Click **Connect**, compare the certificate fingerprint with the Mac panel,
+3. **Connect** appears when the host is reachable. Click it, compare the certificate fingerprint with the Mac panel,
    and enter the pairing code.
 
 Apps connect directly on TCP 47990. SSH is only used for development.
@@ -45,6 +47,13 @@ Apps connect directly on TCP 47990. SSH is only used for development.
 - **Ctrl+Shift+I:** immersive keyboard capture.
 - **Ctrl+Alt+`:** disconnect.
 - **Floating Arcsec button:** open or close the stream menu; drag to reposition.
+
+Enable the window switcher in Mac **Settings → Alt+Tab**. It works whenever
+ArcsecHost is running: hold **Option** and press **Tab** to cycle, add **Shift**
+to reverse, then release **Option** to select. **Escape** cancels. From Windows,
+use **Alt+Tab** with immersive keyboard enabled. Disable other Alt+Tab utilities
+using the same shortcut. Alphabetical mode does not capture previews; horizontal
+mode takes small snapshots when opened, without a continuous preview stream.
 
 ## File transfers
 

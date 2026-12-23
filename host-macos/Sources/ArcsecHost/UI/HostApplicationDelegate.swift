@@ -46,6 +46,8 @@ import SwiftUI
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {menu?.showDefault();return true}
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
         if terminating{return .terminateLater};terminating=true
+        model?.switcher.stop()
+        model?.idleGuard.stop()
         Task{await host.stopHosting();finish(sender)}
         let timeout=Timer(timeInterval:4,repeats:false){[weak self] _ in MainActor.assumeIsolated{
             guard let self,!self.answered else{return};self.host.displays.restore();log("Shutdown cleanup deadline reached; completing termination");self.finish(sender)

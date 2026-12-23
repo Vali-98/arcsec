@@ -45,6 +45,7 @@ public partial class MainWindow : Window
         metrics.Tick += (_, _) => UpdateMetrics(); metrics.Start();
         LocationChanged+=(_,_)=>PositionStreamControls();
         Closing += (_, _) => { closing = true; operation?.Cancel(); session.Dispose(); metrics.Stop(); fileOperation?.Cancel();dragLifetime.Cancel();EndStreamView(); };
+        InitializeHostAvailability();
     }
 
     void ReadForm()
@@ -92,7 +93,7 @@ public partial class MainWindow : Window
         try
         {
             ConnectionErrorCard.Visibility=Visibility.Collapsed;
-            ReadForm(); busy = true; operation = new(); RefreshControls();
+            ReadForm(); busy = true;PauseHostAvailability(); operation = new(); RefreshControls();
             for (int attempt = 0; attempt < 2; ++attempt)
             {
                 if (!profile.Paired)
@@ -147,6 +148,7 @@ public partial class MainWindow : Window
             busy = connected = false;
             if (!closing) { RefreshControls(); UpdateMetrics(); }
             operation?.Dispose(); operation = null;
+            if(!closing)RestartHostAvailability();
         }
     }
 

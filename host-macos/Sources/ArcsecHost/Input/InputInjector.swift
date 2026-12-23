@@ -12,6 +12,7 @@ final class InputInjector {
     private var lastPacket = DispatchTime.now().uptimeNanoseconds
     private var timer: DispatchSourceTimer?
     private var permissionWarning = false
+    private var releasing=false
     private var lastClick: (button: Int, point: CGPoint, time: TimeInterval, count: Int64)?
     private var clickCounts: [Int: Int64] = [:]
     // Read only on inputQueue, including the main-actor drop target's snapshot.
@@ -45,7 +46,7 @@ final class InputInjector {
     private func post(_ event: CGEvent?) {
         guard let event else { return }
         event.flags = flags
-        event.setIntegerValueField(.eventSourceUserData, value: 0x41524353)
+        event.setIntegerValueField(.eventSourceUserData, value: releasing ? 0x41524352:0x41524353)
         event.post(tap: .cghidEventTap)
     }
     // Wire: six big-endian UInt32 words; fixed 24-byte bounded input messages.
@@ -114,6 +115,7 @@ final class InputInjector {
         post(event)
     }
     func releaseAll() {
+        releasing=true;defer{releasing=false}
         // Release ordinary keys before modifiers, then mouse buttons. Preserve
         // the Mac's caps-lock toggle rather than pretending it is a held key.
         let modifiers: Set<CGKeyCode> = [54,55,56,57,58,59,60,61,62,63]
