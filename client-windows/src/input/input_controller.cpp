@@ -1,6 +1,7 @@
 #include "input_controller.h"
 #include "keyboard_map.h"
 #include "shortcuts.h"
+#include "drag_boundary.h"
 #include "../video/viewport.h"
 #include "../window_messages.h"
 #include <windowsx.h>
@@ -32,7 +33,7 @@ InputController::~InputController() {
     active = nullptr;
 }
 bool InputController::ownsFocus() const {
-    if(!enabled)return false;
+    if(!enabled||dragGuard.blocked)return false;
     auto root=GetAncestor(window,GA_ROOT);
     if(GetForegroundWindow()!=root)return false;
     if(root==window)return true;
@@ -135,6 +136,7 @@ bool InputController::move(POINT point, bool clamp) {
     RECT area{}; GetClientRect(window, &area);
     auto rect = videoViewport(area.right, area.bottom, videoWidth, videoHeight);
     if (rect.right - rect.left < 2 || rect.bottom - rect.top < 2) return false;
+    if((buttons&1)&&outsideDragBoundary(area,point,dragBottomPadding(window))&&dragGuard.crossBoundary()){deactivate();return false;}
     if (!clamp && !PtInRect(&rect, point)) return false;
     auto x = std::clamp(point.x, rect.left, rect.right - 1);
     auto y = std::clamp(point.y, rect.top, rect.bottom - 1);
@@ -156,6 +158,13 @@ void InputController::sendShareTarget(bool visible) {
     if(!shareTargetSent||target!=lastShareTarget){sender.post({InputKind::shareTarget,target[0],target[1],target[2],target[3]});lastShareTarget=target;shareTargetSent=true;}
 }
 bool InputController::handle(UINT message, WPARAM w, LPARAM l) {
+    if(message==Messages::dragGuard){
+        bool wasBlocked=dragGuard.blocked;
+        dragGuard.update(static_cast<unsigned>(w),static_cast<uint64_t>(l));
+        if(dragGuard.blocked&&!wasBlocked)deactivate();
+        else if(wasBlocked&&!dragGuard.blocked&&ownsFocus())activate();
+        return true;
+    }
     if(message==Messages::shareTargetSupported){shareTargetSupported=w!=0;shareTargetSent=false;sendShareTarget();return true;}
     if(message==Messages::shareTarget){shareTarget={LONG(LOWORD(w)),LONG(HIWORD(w)),LONG(LOWORD(w)+LOWORD(l)),LONG(HIWORD(w)+HIWORD(l))};sendShareTarget();return true;}
     if(message==WM_SIZE){sendShareTarget();return false;}
@@ -209,7 +218,7 @@ bool InputController::handle(UINT message, WPARAM w, LPARAM l) {
         buttons |= 1u << button; SetCapture(window);
     } else {
         if (!(buttons & (1u << button))) return true;
-        move(point, true); buttons &= ~(1u << button);
+        move(point, true);if(dragGuard.blocked)return true;buttons &= ~(1u << button);
     }
     sender.post({InputKind::button, button, down ? 1u : 0u});
     if (!buttons && GetCapture() == window) ReleaseCapture();

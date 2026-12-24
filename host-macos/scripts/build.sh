@@ -16,7 +16,8 @@ if [[ -z "$identity" || "$identity" == *$'\n'* || ${#identity} -ne 40 ]]; then
 fi
 
 cd "$source_dir"
-/usr/bin/xcrun swift build -c release
+/usr/bin/xcrun swift build -c release \
+    -Xswiftc -gnone -Xcc -g0
 
 # Finish and verify signing before interrupting the running host. Keep the
 # previous app available until the replacement has been installed successfully.
@@ -34,8 +35,11 @@ trap cleanup EXIT
 app="$stage/ArcsecHost.app"
 /bin/mkdir -p "$app/Contents/MacOS"
 /bin/cp .build/release/ArcsecHost "$app/Contents/MacOS/ArcsecHost"
+# Release bundles must not retain linker debug records with local build paths.
+/usr/bin/strip -S "$app/Contents/MacOS/ArcsecHost"
 /bin/cp Info.plist "$app/Contents/Info.plist"
 /bin/mkdir -p "$app/Contents/Resources"
+/bin/cp "$source_dir/../LICENSE" "$app/Contents/Resources/LICENSE"
 /usr/bin/iconutil -c icns "$root/source/assets/Arcsec.iconset" -o "$app/Contents/Resources/Arcsec.icns"
 /bin/cp "$root/source/assets/arcsec-64.png" "$app/Contents/Resources/ArcsecMenu.png"
 /usr/bin/codesign --force --sign "$identity" --identifier dev.arcsec.host --timestamp=none "$app"

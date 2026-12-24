@@ -4,6 +4,7 @@
 #include <array>
 #include "input_sender.h"
 #include "local_modifiers.h"
+#include "drag_guard.h"
 class InputController {
 public:
     InputController(HWND, InputSender&, bool swapCommandControl);
@@ -30,6 +31,7 @@ private:
     InputSender& sender;
     HHOOK hook = nullptr;
     bool immersive = false, swap = false;
+    DragGuard dragGuard;
     unsigned buttons = 0;
     unsigned videoWidth = 1920, videoHeight = 1080;
     std::array<bool, 256> physical{};

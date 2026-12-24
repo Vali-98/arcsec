@@ -1,4 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
-  <ItemGroup><Compile Include="../../client-windows/launcher/Controls/ArcsecLogo.cs" Link="ArcsecLogo.cs"/><Resource Include="../../assets/arcsec.svg" Link="Assets/arcsec.svg"/></ItemGroup>
-</Project>

@@ -5,8 +5,6 @@ artifacts/
 .DS_Store
 **/bin/
 **/obj/
-*_wpftmp.csproj
-*_wpftmp.csproj.*
 .env
 .env.*
 **/.env

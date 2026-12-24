@@ -1,7 +1,6 @@
 param(
-    [ValidateSet('client','host','clean','run','host-run','host-pattern','test-ui','test','test-integration','dist')]
-    [string]$Target='client',
-    [ValidateSet('true','false')][string]$BundleRuntime='false'
+    [ValidateSet('client','host','clean','run','host-run','host-pattern','test','dist')]
+    [string]$Target='client'
 )
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
@@ -12,14 +11,32 @@ function Invoke-Tool([string]$Name,[string[]]$Arguments) {
     & $Name @Arguments
     if($LASTEXITCODE -ne 0){throw "$Name failed with exit code $LASTEXITCODE"}
 }
-function Build-Assets {
-    Invoke-Tool dotnet @('run','--project','tools/Assets/Assets.csproj','-c','Release','--',"$repo/build/assets")
-}
-function Build-Client([bool]$IncludeUi=$true) {
-    Build-Assets
+function Configure-Client {
     Invoke-Tool cmake @('-S','client-windows','-B','build/windows','-G','Visual Studio 17 2022','-A','x64')
+}
+function Build-Assets {
+    Configure-Client
+    Invoke-Tool cmake @('--build','build/windows','--config','Release','--target','ArcsecIcons')
+}
+function Build-Client {
+    Configure-Client
     Invoke-Tool cmake @('--build','build/windows','--config','Release','--target','ArcsecClient')
-    if($IncludeUi){Invoke-Tool dotnet @('build','client-windows/launcher/ArcsecClient.csproj','-c','Release','-p:ArcsecDeveloperTools=true','-o','build/client')}
+}
+function Publish-Client {
+    New-Item -ItemType Directory -Path 'dist' -Force | Out-Null
+    $source=Join-Path $repo 'build/client/ArcsecClient.exe'
+    $destination=Join-Path $repo 'dist/ArcsecClient.exe'
+    $running=@(Get-Process ArcsecClient -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $destination})
+    if($running.Count -and (Test-Path -LiteralPath $destination)){
+        $backup=Join-Path $repo ('build/in-use-client-'+[Guid]::NewGuid().ToString('N')+'.exe')
+        Move-Item -LiteralPath $destination -Destination $backup
+    }
+    Copy-Item -LiteralPath $source -Destination $destination -Force
+    Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination (Join-Path $repo 'dist/LICENSE') -Force
+    if((Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $destination).Hash){throw 'Windows distribution does not match the build'}
+    $previous=Join-Path $repo 'dist/native'
+    $previousInUse=@(Get-Process ArcsecClient -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($previous+'\',[StringComparison]::OrdinalIgnoreCase)})
+    if(!$previousInUse.Count -and (Test-Path -LiteralPath $previous)){Remove-Output $previous}
 }
 function Remove-Output([string]$Path) {
     $resolved=[IO.Path]::GetFullPath($Path)
@@ -29,8 +46,8 @@ function Remove-Output([string]$Path) {
     if(Test-Path -LiteralPath $resolved){Remove-Item -LiteralPath $resolved -Recurse -Force}
 }
 function Clear-Output {
-    $processPaths=@(Get-Process ArcsecClient,ArcsecStream -ErrorAction SilentlyContinue | ForEach-Object {$_.Path})
-    foreach($relative in @('artifacts','build','dist','client-windows/launcher/bin','client-windows/launcher/obj','tools/Assets/bin','tools/Assets/obj')){
+    $processPaths=@(Get-Process ArcsecClient -ErrorAction SilentlyContinue | ForEach-Object {$_.Path})
+    foreach($relative in @('artifacts','build','dist')){
         $path=[IO.Path]::GetFullPath((Join-Path $repo $relative))
         $inUse=@($processPaths | Where-Object {$_ -and $_.StartsWith($path+'\',[StringComparison]::OrdinalIgnoreCase)})
         if($inUse.Count){
@@ -51,24 +68,14 @@ try {
         run {& "$PSScriptRoot/launch-dev.ps1"}
         host-run {& "$PSScriptRoot/run-host.ps1" -Background}
         host-pattern {& "$PSScriptRoot/run-host.ps1" -Background -TestPattern}
-        test-ui {
-            $exe=Join-Path $repo 'build/client/ArcsecClient.exe'
-            if(!(Test-Path -LiteralPath $exe)){$exe=Join-Path $repo 'dist/ArcsecClient.exe'}
-            # GUI executables must be waited on explicitly in Windows PowerShell.
-            $check=Start-Process -FilePath $exe -ArgumentList '--check-ui' -WindowStyle Hidden -Wait -PassThru
-            if($check.ExitCode -ne 0){throw "UI checks failed: $($check.ExitCode)"}
-        }
         test {
-            Invoke-Tool cmake @('--build','build/windows','--config','Release','--target','ArcsecCoreTests','ArcsecCursorTests','ArcsecSecretsTests')
+            Configure-Client
+            Invoke-Tool cmake @('--build','build/windows','--config','Release','--target','ArcsecCoreTests','ArcsecCursorTests','ArcsecSecretsTests','ArcsecNativeTests')
             Invoke-Tool ctest @('--test-dir','build/windows','-C','Release','--output-on-failure')
         }
-        test-integration {
-            $mac=Resolve-ArcsecDevelopmentMac ''
-            Invoke-Tool dotnet @('run','--file','scripts/test-shared-files.cs','--',$mac)
-        }
         dist {
-            Build-Client $false
-            Invoke-Tool dotnet @('publish','client-windows/launcher/ArcsecClient.csproj','-c','Release','-r','win-x64','--self-contained',$BundleRuntime,'-p:ArcsecDeveloperTools=false','-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true','-p:DebugType=embedded','-p:DebugSymbols=false','-o','dist')
+            Build-Client
+            Publish-Client
             & "$PSScriptRoot/build-host.ps1"
             $mac=Resolve-ArcsecDevelopmentMac ''
             # ditto preserves Mac executable modes; select a staged update if newer.

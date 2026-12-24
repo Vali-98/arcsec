@@ -10,8 +10,8 @@
   machine or watching video. Prefer headless protocol tests and off-screen UI
   rendering. Interactive input tests require explicit user authorization.
 - Compile C++ as UTF-8 and use Unicode-safe strings in product UI.
-- The Windows UI must be native. Do not use WebView, browser engines, HTML, or
-  JavaScript. Use WPF/Fluent for the launcher and native C++/Direct3D for streaming.
+- The Windows UI uses C++/Win32, Direct2D, and DirectWrite. Streaming uses
+  C++/Direct3D. Do not use WebView, browser engines, HTML, JavaScript, or .NET.
 - Use dark neutral button faces with light text, including hover/pressed states.
   Do not use the light blue accent as a button face.
 - Keep application secrets in per-machine .env files, excluded from source and

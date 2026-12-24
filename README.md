@@ -16,7 +16,7 @@ Stream a headless Mac mini to a Windows PC. Currently in alpha (0.1.0).
 - Optional prevention of automatic screen locking while hosting.
 - Optional Mac window switcher with horizontal previews or an alphabetical list.
 - Stream notifications and a high-latency indicator.
-- Native Windows client (WPF/Direct3D) and Mac host (SwiftUI/AppKit).
+- Native Windows client (C++/Direct2D/Direct3D) and Mac host (SwiftUI/AppKit).
 - Windows system tray icon, optional background mode, and hidden start at sign-in.
 - Optional unified Windows/Mac window switcher, direct file drops, and Mac app-link forwarding.
 
@@ -26,13 +26,12 @@ One active stream at a time. Installers and clipboard sync are not available yet
 
 | Component | Requirements |
 | --- | --- |
-| Windows client | x64 Windows 11, .NET 10 Desktop Runtime, and GPU H.264 decoding |
+| Windows client | x64 Windows 11 and GPU H.264 decoding |
 | Mac host | macOS 15 or later; developed and tested on an M4 Mac mini |
 
 Other Mac models, Intel Macs, and Windows 10 have not been verified. Mac builds
 target the build machine's architecture; a universal Mac bundle is not provided.
-For other Windows versions, check Microsoft's [.NET support table](https://learn.microsoft.com/en-us/dotnet/core/install/windows).
-The default client build requires the [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
+The Windows EXE includes its C++ runtime and needs no additional runtime installation.
 
 ## Connect
 
@@ -114,4 +113,9 @@ make run
 
 ## License
 
-Licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
+Copyright (C) 2026 Arcsec contributors.
+
+Licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only),
+a copyleft license. Distributed without warranty. Distribute matching source code
+with binary releases and retain the license notices. Modified versions used over
+a network must offer their source to remote users.

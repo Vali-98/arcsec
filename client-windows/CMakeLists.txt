@@ -3,11 +3,20 @@ project(ArcsecClient LANGUAGES CXX RC)
 set(ARCSEC_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../build/assets/arcsec.ico")
 configure_file(src/app.rc.in "${CMAKE_CURRENT_BINARY_DIR}/app.rc" @ONLY)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-add_executable(ArcsecClient WIN32
-    "${CMAKE_CURRENT_BINARY_DIR}/app.rc"
+add_executable(ArcsecAssets ../tools/Assets/main.cpp ../tools/Assets/svg_renderer.cpp)
+target_compile_features(ArcsecAssets PRIVATE cxx_std_20)
+target_compile_definitions(ArcsecAssets PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(ArcsecAssets PRIVATE /W4 /EHsc /utf-8 /MP4)
+target_link_libraries(ArcsecAssets PRIVATE d2d1 d3d11 dxgi windowscodecs ole32 shlwapi)
+add_custom_command(OUTPUT "${ARCSEC_ICON}" "${CMAKE_SOURCE_DIR}/../build/assets/complete.stamp"
+    COMMAND $<TARGET_FILE:ArcsecAssets> "${CMAKE_SOURCE_DIR}/../assets/arcsec.svg" "${CMAKE_SOURCE_DIR}/../build/assets"
+    COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_SOURCE_DIR}/../build/assets/complete.stamp"
+    DEPENDS ArcsecAssets "${CMAKE_SOURCE_DIR}/../assets/arcsec.svg"
+    COMMENT "Generating application icons")
+add_custom_target(ArcsecIcons DEPENDS "${ARCSEC_ICON}" "${CMAKE_SOURCE_DIR}/../build/assets/complete.stamp")
+add_library(ArcsecEngine STATIC
     src/app.cpp
     src/input/file_drop_receiver.cpp
-    src/app.manifest
     src/ui/profile.cpp
     src/security/device_token.cpp
     src/security/secrets_env.cpp
@@ -25,14 +34,19 @@ add_executable(ArcsecClient WIN32
     src/input/cursor_display.cpp
     src/input/input_controller.cpp
     src/input/keyboard_map.cpp)
-target_compile_features(ArcsecClient PRIVATE cxx_std_20)
-target_compile_definitions(ArcsecClient PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_compile_options(ArcsecClient PRIVATE /W4 /EHsc /utf-8)
-target_link_options(ArcsecClient PRIVATE /ENTRY:mainCRTStartup)
-set_target_properties(ArcsecClient PROPERTIES OUTPUT_NAME ArcsecStream)
-target_link_libraries(ArcsecClient PRIVATE mfplat mf mfuuid wmcodecdspuuid d3d11 dxgi dxguid ole32 ws2_32 user32 gdi32 shell32 comctl32 secur32 crypt32 bcrypt)
+target_compile_features(ArcsecEngine PUBLIC cxx_std_20)
+target_compile_definitions(ArcsecEngine PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(ArcsecEngine PUBLIC /W4 /EHsc /utf-8 /MP4)
+target_link_libraries(ArcsecEngine PUBLIC mfplat mf mfuuid wmcodecdspuuid d3d11 dxgi dxguid ole32 ws2_32 user32 gdi32 shell32 comctl32 secur32 crypt32 bcrypt)
+add_subdirectory(native)
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(ArcsecNativeTests native/tests/native_tests.cpp native/platform/process.cpp native/platform/json.cpp native/platform/text.cpp native/services/files.cpp native/services/transfer_manifest.cpp native/services/drag_cache.cpp native/services/remote_stream.cpp native/services/virtual_data.cpp native/ui/canvas.cpp native/ui/stream_view.cpp "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+    target_sources(ArcsecNativeTests PRIVATE native/services/direct_transfers.cpp native/services/window_catalog.cpp native/ui/panel_window.cpp native/ui/notifications.cpp)
+    target_include_directories(ArcsecNativeTests PRIVATE native src)
+    target_link_libraries(ArcsecNativeTests PRIVATE ArcsecEngine windowsapp d2d1 dwrite windowscodecs dwmapi)
+    add_dependencies(ArcsecNativeTests ArcsecIcons)
+    add_test(NAME ArcsecNativeTests COMMAND ArcsecNativeTests)
     add_executable(ArcsecCursorTests tests/cursor_tests.cpp src/input/cursor_display.cpp)
     target_compile_features(ArcsecCursorTests PRIVATE cxx_std_20)
     target_compile_definitions(ArcsecCursorTests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

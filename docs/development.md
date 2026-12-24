@@ -1,49 +1,46 @@
 # Development
 
-Requires GNU Make, Windows PowerShell, Visual Studio 2022 C++ tools, Windows SDK, CMake,
-and .NET 10 SDK. The Mac needs Xcode tools and the stable ArcsecDev signing identity.
+Requires GNU Make, Windows PowerShell, Visual Studio 2022 C++ tools, Windows SDK,
+and CMake. The Mac needs Xcode tools and the stable ArcsecDev signing identity.
 Set ARCSEC_DEV_MAC in the ignored root .env to the development SSH alias.
 
 | Command | Result |
 | --- | --- |
-| make | Build Windows client and helper |
+| make | Build build/client/ArcsecClient.exe and application icons |
 | make host | Build/sign the Mac host over development SSH |
-| make run | Launch the development apps |
-| make test | Fast native regression tests |
-| make test-ui | Optional headless UI behavior checks |
+| make run | Start the development host and open the Windows client |
+| make test | Run headless regression checks |
 | make host-run | Start the development host in the background |
-| make host-pattern | Restart host with synthetic video |
-| make test-integration | Optional authenticated file/media checks; requires an idle host |
-| make clean | Remove generated output, preserving directories containing running apps |
-| make dist | Build release dist/ArcsecClient.exe and dist/ArcsecHost.app |
+| make host-pattern | Restart the host with synthetic video |
+| make clean | Remove generated output, preserving running applications |
+| make dist | Build dist/ArcsecClient.exe and the signed Mac app/archive |
 
-The EXE bundles Arcsec dependencies. .NET 10 Desktop Runtime remains external. Use
-`make dist BUNDLE_RUNTIME=true` for an EXE that also includes the .NET runtime.
-The Mac bundle is signed.
-No SSH is required by the distributed applications.
+The Windows EXE contains the UI, streaming engine, and isolated drag workers.
+It links its C++ runtime statically and uses Windows system DLLs. Building and
+running it requires no .NET SDK or Desktop Runtime. Icons are rendered from
+assets/arcsec.svg by a C++ build tool using Windows graphics APIs.
 
-Builds do not run tests automatically. Fast tests cover keyboard mapping, cursor
-geometry/lifecycle, and credential storage. UI checks (--check-ui), off-screen
-snapshots, and integration checks are optional, used when their areas change.
-Visible input tests require explicit authorization. The optional integration check
-uses the .NET 10 SDK and an idle, paired Mac host; it does not run during builds.
-
-Integration checks cover file/folder export formats, authenticated desktop RPC,
-and concurrent media. `host-macos/Tools/NativeDropFixture.swift` is an opt-in
-AppKit receiver for `ArcsecClient --check-native-drop`; run it only with an
-unlocked Mac and permission to move its pointer. It receives generated test files
-and folders in a temporary destination. Windows Explorer/browser drag gestures
-and global Alt+Tab remain interactive interoperability checks.
-Headless UI checks also verify nonblocking hover reads and isolated drag-worker
-startup, error propagation, and termination without starting an OLE gesture.
-`host-macos/Tools/InputResetTests.swift` uses a fake event sink to check native
-file-drag cancellation ordering and normal mouse-up behaviour without posting input.
+Builds do not run tests automatically. Checks cover keyboard mapping, cursor
+geometry, credential storage, framed file transfers, OLE metadata, window
+lifecycle, toast transitions, drag boundaries, and audio-device notifications.
+They do not move the pointer, capture keyboard shortcuts, or play audio.
+`ArcsecClient.exe --check-files` checks the paired host's file channel without
+starting a stream. Real shell drops, Alt+Tab, and physical output-device changes
+remain manual interoperability checks. Interactive input tests require explicit
+authorization. The Mac's Tools/InputResetTests.swift uses a fake event sink.
 
 The remaining PowerShell and Mac shell helpers support development SSH deployment,
-keychain signing, and launching. Make is the public entry point.
+keychain signing, and launching. SSH is not required by the installed applications.
+ArcsecHost.app.zip preserves executable permissions; extract it on the Mac.
+The expanded .app is also present in dist/.
 
-ArcsecHost.app.zip preserves Mac executable permissions for transfer from Windows.
-Extract it on the Mac. The expanded .app is also present in dist/.
+The current ArcsecDev identity is a local development certificate. Its signature
+does not include the private key, but the public certificate fields are visible.
+It is not trusted by Gatekeeper on other Macs. For public releases, use Developer
+ID signing, hardened runtime, a secure timestamp, and notarization. Staple the
+ticket for offline verification. Development builds use no trusted timestamp;
+do not present them as notarized releases. Mac release binaries omit debug records
+before signing to avoid exposing local build paths.
 
 ## Local configuration
 

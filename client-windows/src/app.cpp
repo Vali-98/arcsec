@@ -14,7 +14,6 @@
 #include "window_messages.h"
 #include "session/options.h"
 #include "session/single_instance.h"
-#include <shellapi.h>
 #include "video/fullscreen.h"
 #include "audio/audio_packet.h"
 #include "audio/audio_player.h"
@@ -129,14 +128,9 @@ void receiveVideo(HWND window, const Options& options, std::atomic<int>& result)
     PostMessage(window, WM_CLOSE, 0, 0);
 }
 }
-int main(int argc, char** argv) {
+int arcsecStreamMain(int argc, char** argv) {
     try {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        if (argc == 1) {
-            wchar_t path[32768]{}; GetModuleFileNameW(nullptr,path,32768);
-            auto launcher=std::filesystem::path(path).parent_path()/L"ArcsecClient.exe";
-            ShellExecuteW(nullptr,L"open",launcher.c_str(),nullptr,nullptr,SW_SHOWNORMAL); return 0;
-        }
         auto options = parseOptions(argc, argv);
         if(options.operation==Operation::dropProbe)return FileDropReceiver::runProbe(reinterpret_cast<HWND>(options.parentWindow));
         std::unique_ptr<StreamInstance> streamInstance;

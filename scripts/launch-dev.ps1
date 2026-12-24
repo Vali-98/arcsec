@@ -10,7 +10,7 @@ $Mac = Resolve-ArcsecDevelopmentMac $Mac
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $client = Join-Path $repo 'build/client/ArcsecClient.exe'
-$native = Join-Path $repo 'build/windows/Release/ArcsecStream.exe'
+$native = $client
 $sshOptions = @('-o','BatchMode=yes','-o','ConnectTimeout=5')
 if ($Mac -notmatch '^[A-Za-z0-9_][A-Za-z0-9_.@:-]*$') { throw 'Invalid SSH development host.' }
 
@@ -70,9 +70,6 @@ try {
     Remove-Item -LiteralPath $checkOut,$checkError -Force -ErrorAction SilentlyContinue
 }
 if (!$CheckOnly) {
-    $portable=Join-Path $repo 'artifacts/client-dev/ArcsecClient.exe'
-    $buildNewest=(@($client,$native,(Join-Path (Split-Path $client) 'ArcsecClient.dll')) | Where-Object {Test-Path -LiteralPath $_} | ForEach-Object {(Get-Item -LiteralPath $_).LastWriteTimeUtc} | Sort-Object -Descending | Select-Object -First 1)
-    if ((Test-Path -LiteralPath $portable) -and (Get-Item -LiteralPath $portable).LastWriteTimeUtc -ge $buildNewest) { $client=$portable }
     $settings = Join-Path $env:LOCALAPPDATA 'Arcsec/settings.ini'
     if (!(Test-Path -LiteralPath $settings)) {
         New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null
