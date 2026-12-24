@@ -84,11 +84,18 @@ void InputController::toggleImmersive() {
 LRESULT CALLBACK InputController::keyboardHook(int code, WPARAM message, LPARAM value) {
     if (code == HC_ACTION && reinterpret_cast<KBDLLHOOKSTRUCT*>(value)->dwExtraInfo == releaseTag)
         return CallNextHookEx(nullptr, code, message, value);
+    if (code == HC_ACTION && active && active->ownsFocus() && GetPropW(active->window,L"ArcsecUnifiedSwitcher")) {
+        // Focus changes can install this hook ahead of the launcher hook.
+        // Consult the unified switcher before forwarding anything to the Mac.
+        const auto next=CallNextHookEx(nullptr,code,message,value);
+        if(next)return next;
+        return active->keyboard(message,*reinterpret_cast<KBDLLHOOKSTRUCT*>(value),true,next);
+    }
     if (code == HC_ACTION && active && active->ownsFocus())
         return active->keyboard(message, *reinterpret_cast<KBDLLHOOKSTRUCT*>(value));
     return CallNextHookEx(nullptr, code, message, value);
 }
-LRESULT InputController::keyboard(WPARAM message, const KBDLLHOOKSTRUCT& event) {
+LRESULT InputController::keyboard(WPARAM message, const KBDLLHOOKSTRUCT& event, bool nextCalled, LRESULT nextResult) {
     const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
     const bool extended = (event.flags & LLKHF_EXTENDED) != 0;
     const auto index = (event.scanCode & 255) | (extended ? 256 : 0);
@@ -114,7 +121,7 @@ LRESULT InputController::keyboard(WPARAM message, const KBDLLHOOKSTRUCT& event) 
     const bool localChord = !immersive && (win || event.vkCode == VK_LWIN || event.vkCode == VK_RWIN ||
         (alt && (event.vkCode == VK_TAB || event.vkCode == VK_F4 || event.vkCode == VK_SPACE || event.vkCode == VK_ESCAPE)) ||
         (ctrl && event.vkCode == VK_ESCAPE));
-    if (localChord) { releaseAll(); localModifiers.passed(vk,down); return CallNextHookEx(hook, HC_ACTION, message, reinterpret_cast<LPARAM>(&event)); }
+    if (localChord) { releaseAll(); localModifiers.passed(vk,down); return nextCalled ? nextResult:CallNextHookEx(hook, HC_ACTION, message, reinterpret_cast<LPARAM>(&event)); }
     auto key = macKey(event.scanCode, extended, swap);
     if (key) {
         if (down || forwarded[index]) sender.post({InputKind::key, *key, down ? 1u : 0u, down && forwarded[index] ? 1u : 0u});
@@ -122,7 +129,7 @@ LRESULT InputController::keyboard(WPARAM message, const KBDLLHOOKSTRUCT& event) 
     }
     if (immersive) return 1;
     localModifiers.passed(vk,down);
-    return CallNextHookEx(hook, HC_ACTION, message, reinterpret_cast<LPARAM>(&event));
+    return nextCalled ? nextResult:CallNextHookEx(hook, HC_ACTION, message, reinterpret_cast<LPARAM>(&event));
 }
 bool InputController::move(POINT point, bool clamp) {
     RECT area{}; GetClientRect(window, &area);

@@ -15,6 +15,7 @@ Options parseOptions(int argc,char** argv) {
         else if(arg=="--check")result.operation=Operation::check;
         else if(arg=="--headless")result.operation=Operation::headless;
         else if(arg=="--files") { result.operation=Operation::files; result.connection.role=1; }
+        else if(arg=="--drop-probe")result.operation=Operation::dropProbe;
         else if(arg=="--frames" && i+1<argc)result.player.frameLimit=std::stoi(argv[++i]);
         else if(arg=="--seconds" && i+1<argc)result.seconds=std::stoul(argv[++i]);
         else if(arg=="--snapshot" && i+1<argc)result.player.snapshot=argv[++i];

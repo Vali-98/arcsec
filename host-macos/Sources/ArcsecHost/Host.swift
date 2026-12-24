@@ -23,10 +23,14 @@ final class Host: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
     var authenticatedPeers: Set<UUID> = []
     var fileSessions: [UUID: SharedFilesSession] = [:]
     let audio = SystemAudioCapture()
+    let dropDestinations=DropDestinations()
+    let dragExports=DragExports()
+    @MainActor lazy var desktop=DesktopBridge(host:self)
     var audioPending = 0
     var encoder: VTCompressionSession?
     var encoderGeneration = 0
     var configuredConnection: NWConnection?
+    var viewerCredential:Data?
     var configuring = false
     var configurationTask: Task<Void,Never>?
     var lifecycleEpoch = 0

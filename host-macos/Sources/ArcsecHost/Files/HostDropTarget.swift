@@ -30,7 +30,7 @@ import AppKit
                         height:CGFloat(words[3]-words[1])/65535*bounds.height)
         panel.setFrame(rect,display:false)
         if timer==nil {
-            timer=Timer.scheduledTimer(withTimeInterval:0.04,repeats:true){[weak self]_ in MainActor.assumeIsolated{self?.tick()}}
+            timer=Timer.scheduledTimer(withTimeInterval:0.04,repeats:true){[weak self]_ in Task{@MainActor in self?.tick()}}
         }
     }
     private func tick(){

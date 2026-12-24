@@ -31,6 +31,22 @@ import Foundation
         assert(rejected,"Canceled copies must stop before creating a destination file")
         let remaining=try files.contentsOfDirectory(atPath:root.path)
         assert(remaining.allSatisfy{!$0.hasPrefix(".arcsec-copy-")})
-        print("PASS: copy preserves originals, exact contents, overwrite/symlink/directory rejection, and staging cleanup")
+        let sharedRoot=try SharedFolderPath.directory("",root:root)
+        precondition(sharedRoot==root)
+        let subfolder=root.appendingPathComponent("Test folder",isDirectory:true)
+        try files.createDirectory(at:subfolder,withIntermediateDirectories:false)
+        let sharedSubfolder=try SharedFolderPath.directory("Test folder",root:root)
+        precondition(sharedSubfolder==subfolder)
+        for invalid in ["..","../outside","/etc","Test folder/..","Test folder//child",".arcsec-upload-test","source.bin","missing","bad\\path"] {
+            rejected=false;do{_ = try SharedFolderPath.directory(invalid,root:root)}catch{rejected=true}
+            precondition(rejected,"Finder must only open shared directories")
+        }
+        let outside=root.appendingPathComponent("outside-link")
+        try files.createSymbolicLink(at:outside,withDestinationURL:temp)
+        rejected=false;do{_ = try SharedFolderPath.directory("outside-link",root:root)}catch{rejected=true}
+        precondition(rejected,"Finder must reject symbolic-link directories")
+        rejected=false;do{_ = try SharedFolderPath.directory("",root:linkedRoot)}catch{rejected=true}
+        precondition(rejected,"Finder must reject symbolic-link roots")
+        print("PASS: shared copy contents/lifecycle and Finder directory bounds, file/traversal/symlink rejection (Finder not opened)")
     }
 }

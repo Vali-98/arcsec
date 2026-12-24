@@ -18,6 +18,7 @@ void InputSender::post(InputPacket packet) {
         std::lock_guard lock(mutex);
         if (stopping) return;
         if (packet.kind == InputKind::move && !queue.empty() && queue.back().kind == InputKind::move) queue.back() = packet;
+        else if(packet.kind==InputKind::desktopDrag && packet.c==0 && !queue.empty() && queue.back().kind==InputKind::desktopDrag && queue.back().c==0 && queue.back().d==packet.d)queue.back()=packet;
         else if (queue.size() < 256) queue.push_back(packet);
         else { overflow = true; stopping = true; }
     }

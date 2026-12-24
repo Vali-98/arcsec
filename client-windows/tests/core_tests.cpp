@@ -55,6 +55,9 @@ int main() {
         HostStatus status;
         require(readHostStatus(body,status) && status.width==2560 && status.height==1440 && status.bitrate==20 && status.message=="OK","Host acknowledgement parsing");
         require(!readHostStatus({0,0,0,1,9},status),"Video packet must not be consumed as status");
+        body[7]=5;require(readHostStatus(body,status)&&status.kind==5&&!status.error,"Desktop events need distinct non-media framing");
+        auto drag=InputPacket{InputKind::desktopDrag,65535,123,2,0xFEDCBA98}.bytes();
+        require(drag[7]==12&&drag[8]==0&&drag[10]==255&&drag[11]==255&&drag[19]==2&&drag[20]==0xFE&&drag[23]==0x98,"Native drag phases and nonces must preserve wire order");
         auto area=videoViewport(1000,1000,2560,1440);
         require(area.left==0 && area.right==1000 && area.top>200 && area.bottom<800,"Aspect ratio must govern display and pointer mapping");
         std::puts("PASS: modifier handoff, mappings, session protocol, host status, viewport"); return 0;

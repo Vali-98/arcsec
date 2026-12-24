@@ -6,6 +6,7 @@
 <key>CFBundleIconFile</key><string>Arcsec.icns</string>
 <key>NSAudioCaptureUsageDescription</key><string>Stream system audio to your connected computer and silence local playback during the session.</string>
 <key>CFBundleExecutable</key><string>ArcsecHost</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Web links</string><key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array><key>CFBundleTypeRole</key><string>Viewer</string></dict></array>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>

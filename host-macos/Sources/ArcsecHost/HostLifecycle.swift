@@ -4,6 +4,7 @@ import VideoToolbox
 
 extension Host {
     func stopHosting() async {
+        await MainActor.run{self.desktop.reset()}
         await withCheckedContinuation { (continuation:CheckedContinuation<Void,Never>) in
             networkQueue.async {
                 self.listener?.cancel();self.listener=nil
@@ -18,6 +19,7 @@ extension Host {
                 self.stoppingHost=true;self.lifecycleEpoch += 1;self.pendingSettings=nil
                 let task=self.configurationTask;task?.cancel()
                 self.connection=nil;self.authenticatedConnection=nil
+                self.viewerCredential=nil
                 let capture=self.invalidatePipeline();self.timer?.cancel();self.timer=nil
                 continuation.resume(returning:(capture,task))
             }

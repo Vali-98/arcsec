@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- WPF markup caches must not be shared by development and packaged builds. -->
+    <BaseIntermediateOutputPath Condition="'$(ArcsecDeveloperTools)' == 'true'">obj/development/</BaseIntermediateOutputPath>
+    <BaseIntermediateOutputPath Condition="'$(ArcsecDeveloperTools)' != 'true'">obj/distribution/</BaseIntermediateOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

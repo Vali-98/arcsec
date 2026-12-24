@@ -12,11 +12,21 @@ public static class DragFileCache
             {
                 var resolved=Path.GetFullPath(folder);
                 if(!resolved.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)||(File.GetAttributes(resolved)&FileAttributes.ReparsePoint)!=0||Directory.GetLastWriteTimeUtc(resolved)>DateTime.UtcNow.AddDays(-7))continue;
-                foreach(var file in Directory.EnumerateFiles(resolved))File.Delete(file);
-                Directory.Delete(resolved,false); // Never traverse subdirectories or links.
+                Remove(root,resolved);
             }
             catch(IOException){}catch(UnauthorizedAccessException){}
         }
         var path=Path.Combine(root,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(path);return path;
+    }
+    static void Remove(string root,string path)
+    {
+        var resolved=Path.GetFullPath(path);
+        if(!resolved.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new IOException("Invalid cache path.");
+        if((File.GetAttributes(resolved)&FileAttributes.ReparsePoint)==0)
+            foreach(var child in Directory.EnumerateFileSystemEntries(resolved))
+            {
+                if((File.GetAttributes(child)&FileAttributes.Directory)!=0)Remove(root,child);else File.Delete(child);
+            }
+        Directory.Delete(resolved,false);
     }
 }

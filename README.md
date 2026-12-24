@@ -13,9 +13,12 @@ Stream a headless Mac mini to a Windows PC. Currently in alpha (0.1.0).
 - Mac audio muted while streaming and restored on disconnect.
 - Mac hosting controls and optional start at login.
 - Keep the Mac awake while hosting, including between connections.
+- Optional prevention of automatic screen locking while hosting.
 - Optional Mac window switcher with horizontal previews or an alphabetical list.
 - Stream notifications and a high-latency indicator.
 - Native Windows client (WPF/Direct3D) and Mac host (SwiftUI/AppKit).
+- Windows system tray icon, optional background mode, and hidden start at sign-in.
+- Optional unified Windows/Mac window switcher, direct file drops, and Mac app-link forwarding.
 
 One active stream at a time. Installers and clipboard sync are not available yet.
 
@@ -48,22 +51,55 @@ Apps connect directly on TCP 47990. SSH is only used for development.
 - **Ctrl+Alt+`:** disconnect.
 - **Floating Arcsec button:** open or close the stream menu; drag to reposition.
 
-Enable the window switcher in Mac **Settings → Alt+Tab**. It works whenever
-ArcsecHost is running: hold **Option** and press **Tab** to cycle, add **Shift**
+Enable the local window switcher in Mac **Settings → Local Option+Tab**. It works
+while disconnected or unified switching is disabled: hold **Option** and press **Tab** to cycle, add **Shift**
 to reverse, then release **Option** to select. **Escape** cancels. From Windows,
 use **Alt+Tab** with immersive keyboard enabled. Disable other Alt+Tab utilities
 using the same shortcut. Alphabetical mode does not capture previews; horizontal
 mode takes small snapshots when opened, without a continuous preview stream.
 
+Windows **Settings → Integrations** controls unified Alt+Tab, direct drops,
+and transfer progress toasts. Unified switching and direct drops start disabled.
+Unified Alt+Tab works while connected, including when another
+Windows app is in front. Each window has its own tile; Mac tiles have blue borders.
+Choose previews or an alphabetical list in the same settings card. The switcher
+appears on the primary Windows display and works with immersive keyboard on or off.
+Preview tiles follow recent focus across both systems; a quick Alt+Tab returns
+to the previous window. Mac tiles have a small Mac badge.
+Hover over a tile to show its close button. Closing a window preserves app save prompts.
+
+For app-link forwarding, enable **Settings → Links** on the Mac and approve
+Arcsec as its web-link handler. Links opened by Mac apps then use the Windows
+default browser while connected. Navigation within Mac browsers stays there.
+Disconnected links use the previous Mac browser. Turning the Mac setting off
+restores that browser as the handler.
+
+Mac **Settings → Hosting → Prevent automatic lock while hosting** resets the
+idle lock timer while hosting, including between connections. Stopping hosting
+restores normal idle behavior. Manual locking remains available.
+
+Windows **Settings → Application** offers **Keep running when window closes**
+and **Start at sign-in in the background**. Closing to the tray disconnects the
+stream. Click the tray icon to reopen Arcsec, or right-click it for **Quit**.
+
 ## File transfers
 
 Files are shared through `~/arcsec` on the Mac.
 
-- **To Mac:** drop files onto the stream or shared-folder list.
-- **To Windows:** drag files from the shared-folder list into Explorer.
+- **To Mac:** drop files or folders onto the stream or shared-folder list.
+- **To Windows:** drag files or folders from the shared-folder list into Explorer or a compatible upload target.
+- **Open on Mac:** click the folder icon to open the displayed folder in Finder.
 - **From the Mac desktop:** drag a file onto the floating Arcsec button to copy it into the shared folder.
 
-Maximum file size: 2 GB. Folder transfers are not supported.
+With **Direct cross-system file and folder drops** enabled, Windows drops onto
+the stream are offered to the Mac app under the pointer. To copy a Mac file out
+of the stream, drag it over a stream edge, then onto the Windows target. Copies
+preserve originals. Native app support varies; targets must accept file promises
+on Mac or file drops on Windows.
+
+Maximum file size: 2 GB. A transfer can contain up to 10,000 items and 64 nested
+folder levels. Symbolic links are rejected. Transfer progress toasts can be
+disabled separately; this does not disable copying.
 
 ## Develop
 

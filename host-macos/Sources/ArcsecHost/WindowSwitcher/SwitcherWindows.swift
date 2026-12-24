@@ -60,14 +60,35 @@ enum SwitcherWindows {
         let order=visible.compactMap{$0[kCGWindowNumber as String] as? UInt32}
         return result.sorted{(order.firstIndex(of:$0.id) ?? Int.max)<(order.firstIndex(of:$1.id) ?? Int.max)}
     }
-    static func activate(_ window:SwitcherWindow) {
-        guard !window.app.isTerminated else{return}
+    @MainActor static func close(_ window:SwitcherWindow)throws {
+        guard !window.app.isTerminated,
+              let button=value(window.element,kAXCloseButtonAttribute),CFGetTypeID(button)==AXUIElementGetTypeID()else{throw activationFailure("Window cannot be closed")}
+        let element=unsafeBitCast(button,to:AXUIElement.self)
+        AXUIElementSetMessagingTimeout(element,0.25)
+        guard AXUIElementPerformAction(element,kAXPressAction as CFString) == .success else{throw activationFailure("The Mac app refused to close the window")}
+    }
+    @MainActor static func activate(_ window:SwitcherWindow) async throws {
+        guard !window.app.isTerminated else{throw activationFailure("Window is no longer available")}
+        // NSWorkspace performs the activation handoff for a background launcher.
+        // A bare NSRunningApplication.activate request can be refused on Sonoma+.
+        if let url=window.app.bundleURL {
+            let configuration=NSWorkspace.OpenConfiguration();configuration.activates=true;configuration.createsNewApplicationInstance=false;configuration.addsToRecentItems=false
+            _=try await NSWorkspace.shared.openApplication(at:url,configuration:configuration)
+        }
         AXUIElementSetAttributeValue(window.element,kAXMinimizedAttribute as CFString,kCFBooleanFalse)
         window.app.unhide()
-        window.app.activate(options:[])
         let application=AXUIElementCreateApplication(window.app.processIdentifier)
-        AXUIElementSetMessagingTimeout(application,0.15)
+        AXUIElementSetMessagingTimeout(application,0.25)
+        AXUIElementSetAttributeValue(application,kAXFrontmostAttribute as CFString,kCFBooleanTrue)
+        AXUIElementSetAttributeValue(window.element,kAXMainAttribute as CFString,kCFBooleanTrue)
         AXUIElementSetAttributeValue(application,kAXFocusedWindowAttribute as CFString,window.element)
-        AXUIElementPerformAction(window.element,kAXRaiseAction as CFString)
+        let raised=AXUIElementPerformAction(window.element,kAXRaiseAction as CFString)
+        for _ in 0..<6 {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier==window.app.processIdentifier,
+               let focused=value(application,kAXFocusedWindowAttribute),CFEqual(focused,window.element){return}
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        throw activationFailure(raised == .success ? "The Mac app did not focus the selected window":"The Mac app refused window activation")
     }
+    private static func activationFailure(_ message:String)->NSError{NSError(domain:"Arcsec switcher",code:1,userInfo:[NSLocalizedDescriptionKey:message])}
 }

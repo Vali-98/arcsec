@@ -77,14 +77,18 @@ set -eu
 root="$HOME/arcsec-dev"
 app="$root/ArcsecHost.app"
 for candidate in "$root"/updates/*/ArcsecHost.app; do
-    if [ -d "$candidate" ] && [ "$candidate" -nt "$app" ]; then app="$candidate"; fi
+    if [ -d "$candidate" ] && [ "$candidate/Contents/MacOS/ArcsecHost" -nt "$app/Contents/MacOS/ArcsecHost" ]; then app="$candidate"; fi
 done
 /usr/bin/ditto -c -k --keepParent "$app" "$root/host-dist.zip"
+/usr/bin/shasum -a 256 "$app/Contents/MacOS/ArcsecHost" | /usr/bin/awk '{print "ARCSEC_HOST_SHA256=" $1}'
 '@
-            $archive.Replace("`r",'') | & ssh $mac 'bash -s'
+            $archiveOutput=@($archive.Replace("`r",'') | & ssh $mac 'tr -d ''\r'' | /bin/bash -s')
             if($LASTEXITCODE -ne 0){throw 'Mac archive creation failed'}
+            $hostHashLine=@($archiveOutput | Where-Object {$_ -cmatch '^ARCSEC_HOST_SHA256=[a-f0-9]{64}$'})
+            if($hostHashLine.Count -ne 1){throw 'Mac archive creation was not confirmed'}
             Invoke-Tool scp @("${mac}:arcsec-dev/host-dist.zip","$repo/dist/ArcsecHost.app.zip")
             Expand-Archive -LiteralPath "$repo/dist/ArcsecHost.app.zip" -DestinationPath "$repo/dist" -Force
+            if((Get-FileHash -Algorithm SHA256 -LiteralPath "$repo/dist/ArcsecHost.app/Contents/MacOS/ArcsecHost").Hash -ne $hostHashLine[0].Split('=')[1]){throw 'Mac distribution does not match the signed build'}
         }
     }
 }finally{Pop-Location}

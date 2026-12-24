@@ -15,6 +15,10 @@ public sealed class StreamNotifications : IDisposable
     readonly StreamToast toast=new();
     readonly LatencyBadge badge=new();
     readonly Popup toastPopup, badgePopup;
+    readonly TransferToast transfer=new();
+    readonly Popup transferPopup;
+    readonly DispatcherTimer transferDismiss=new(){Interval=TimeSpan.FromSeconds(3)};
+    bool transferActive;
     readonly LatencyWarning latency=new();
     readonly DispatcherTimer timer=new();
     bool visible=true, toastActive, fading, previewLatency, disposed;
@@ -26,6 +30,8 @@ public sealed class StreamNotifications : IDisposable
     {
         this.anchor=anchor;
         toastPopup=CreatePopup(toast);badgePopup=CreatePopup(badge);
+        transferPopup=CreatePopup(transfer);
+        transferDismiss.Tick+=(_,_)=>{transferDismiss.Stop();transferActive=false;transferPopup.IsOpen=false;};
         timer.Tick+=(_,_)=>
         {
             timer.Stop();
@@ -55,6 +61,17 @@ public sealed class StreamNotifications : IDisposable
         toast.SetImmersive(enabled);ShowToast();
     }
     public void ShowMessage(string message){if(disposed)return;toast.SetMessage(message);ShowToast();}
+    public void ShowError(string message){if(disposed)return;toast.SetMessage(message,error:true);ShowToast();}
+    public void ShowTransfer(TransferProgress value)
+    {
+        if(disposed)return;transferDismiss.Stop();transfer.Update(value);transferActive=true;Position();transferPopup.IsOpen=true;
+    }
+    public void PrepareTransfer(string title){if(disposed)return;transferDismiss.Stop();transfer.Prepare(title);transferActive=true;Position();transferPopup.IsOpen=true;}
+    public void FinishTransfer(string message,bool completed)
+    {
+        if(disposed||!transferActive)return;transfer.Finish(message,completed);transferDismiss.Start();
+    }
+    public void HideTransfer(){transferDismiss.Stop();transferActive=false;transferPopup.IsOpen=false;}
     void ShowToast()
     {
         toastActive=true;fading=false;
@@ -78,17 +95,19 @@ public sealed class StreamNotifications : IDisposable
     public void SetVisible(bool value)
     {
         if(disposed)return;
-        visible=value;toastPopup.IsOpen=value&&toastActive;UpdateBadge();Position();
+        visible=value;toastPopup.IsOpen=value&&toastActive;transferPopup.IsOpen=transferActive;UpdateBadge();Position();
     }
     public void Position()
     {
         toast.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
         toastPopup.HorizontalOffset=Math.Max(12,(anchor.ActualWidth-toast.DesiredSize.Width)/2);
         toastPopup.VerticalOffset=24;badgePopup.HorizontalOffset=32;badgePopup.VerticalOffset=32;
+        transferPopup.HorizontalOffset=Math.Max(12,(anchor.ActualWidth-transfer.Width)/2);transferPopup.VerticalOffset=96;
     }
     public void Dispose()
     {
         disposed=true;timer.Stop();toastActive=false;badge.SetPulsing(false);
+        transferDismiss.Stop();transferPopup.IsOpen=false;transferPopup.Child=null;transferPopup.PlacementTarget=null;
         toastPopup.IsOpen=badgePopup.IsOpen=false;
         toastPopup.Child=badgePopup.Child=null;toastPopup.PlacementTarget=badgePopup.PlacementTarget=null;
     }

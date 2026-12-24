@@ -19,6 +19,10 @@ import IOKit.pwr_mgt
         guarder.stop();guarder.stop();guarder.pulse()
         precondition(released.count==4 && resets==3)
         guarder.resume();precondition(created.count==4)
+        guarder.setEnabled(true,preventLock:false);guarder.pulse()
+        precondition(created.count==6 && resets==3)
+        guarder.setEnabled(true,preventLock:true);precondition(resets==4)
+        guarder.stop();precondition(released.count==6)
 
         var attempts=0,rolledBack=0,errors=0
         let failed=HostingIdleGuard(backend:IdleActivityBackend(create:{_ in attempts+=1;return attempts==1 ? 1:nil},release:{_ in rolledBack+=1},resetIdle:{fatalError("Cannot reset without both assertions")}),scheduleTimer:false)

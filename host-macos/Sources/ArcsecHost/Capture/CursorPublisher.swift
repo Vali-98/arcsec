@@ -24,7 +24,7 @@ import AppKit
             packet.append(contentsOf:pixels)
             if packet != self.previous {self.previous=packet;send(packet)}
         }
-        publish();timer=Timer.scheduledTimer(withTimeInterval:1.0/60,repeats:true){_ in MainActor.assumeIsolated{publish()}}
+        publish();timer=Timer.scheduledTimer(withTimeInterval:1.0/60,repeats:true){_ in Task{@MainActor in publish()}}
     }
     func stop(){timer?.invalidate();timer=nil;previous=Data()}
 }

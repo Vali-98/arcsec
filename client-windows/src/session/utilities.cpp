@@ -36,6 +36,7 @@ int runUtility(Options options) {
         else {
         HostStatus status;
         if(readHostStatus(packet,status)) {
+            if(status.kind==5)continue;
             if(status.error)throw std::runtime_error(status.message);
             if(status.kind==3)pings.push_back(inputClockMicroseconds()-status.width);
             else if(status.kind==4)inputDelays.push_back(status.height);

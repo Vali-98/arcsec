@@ -21,6 +21,7 @@
 #include "input/remote_cursor.h"
 #include "input/cursor_display.h"
 #include "input/input_clock.h"
+#include "input/file_drop_receiver.h"
 
 namespace {
 std::atomic<bool> stopping = false;
@@ -48,6 +49,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     if (message==Messages::fullscreen || (message==WM_SYSCOMMAND && (w&0xfff0)==0xe000)) { auto root=GetAncestor(hwnd,GA_ROOT);if(root!=hwnd)PostMessage(root,Messages::fullscreen,0,0);else fullscreen.toggle(hwnd); return 0; }
     if (message == Messages::videoSize) { if (input) input->setVideoSize(static_cast<unsigned>(w), static_cast<unsigned>(l)); return 0; }
     if (message == Messages::bitrate && inputSender && w >= 2 && w <= 100) { inputSender->post({InputKind::bitrate, static_cast<unsigned>(w)}); return 0; }
+    if(message==Messages::desktopDrag && inputSender){
+        auto origin=static_cast<uint64_t>(w),state=static_cast<uint64_t>(l);
+        inputSender->post({InputKind::desktopDrag,static_cast<unsigned>(origin&65535),static_cast<unsigned>((origin>>16)&65535),static_cast<unsigned>(state&65535),static_cast<unsigned>((state>>16)&0xffffffffu)});return 0;
+    }
     if (message == Messages::bitrateAccepted) {
         wchar_t title[200]; swprintf_s(title,L"Arcsec | %ux%u | %u Mbps | keyboard %s",
             static_cast<unsigned>(reinterpret_cast<ULONG_PTR>(GetPropW(hwnd,L"ArcsecWidth"))),
@@ -58,6 +63,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     if (input && input->handle(message, w, l)) return (message == WM_XBUTTONDOWN || message == WM_XBUTTONUP) ? TRUE : 0;
     if (message == WM_TIMER && w == 1) { KillTimer(hwnd, 1); PostMessage(hwnd, WM_CLOSE, 0, 0); return 0; }
     if (message == WM_DESTROY) {
+        FileDropReceiver::revoke(hwnd);
         if(cursorDisplay)cursorDisplay->close();
         if (input) input->releaseAll();
         stopping = true;
@@ -91,6 +97,10 @@ void receiveVideo(HWND window, const Options& options, std::atomic<int>& result)
                 if(cursorPacket(bytes,cw,ch,cx,cy)){if(cursorDisplay)cursorDisplay->submit(bytes);continue;}
                 HostStatus status;
                 if (readHostStatus(bytes, status)) {
+                    if(status.kind==5){
+                        if(status.message.empty() || status.message.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")!=std::string::npos)throw std::runtime_error("Invalid desktop event");
+                        std::printf("DESKTOP_EVENT=%s\n",status.message.c_str());fflush(stdout);continue;
+                    }
                     std::printf("%s\n", status.message.c_str()); fflush(stdout);
                     if (status.error) throw std::runtime_error(status.message);
                     if (status.kind==3) {
@@ -128,6 +138,7 @@ int main(int argc, char** argv) {
             ShellExecuteW(nullptr,L"open",launcher.c_str(),nullptr,nullptr,SW_SHOWNORMAL); return 0;
         }
         auto options = parseOptions(argc, argv);
+        if(options.operation==Operation::dropProbe)return FileDropReceiver::runProbe(reinterpret_cast<HWND>(options.parentWindow));
         std::unique_ptr<StreamInstance> streamInstance;
         if(options.operation==Operation::stream || options.operation==Operation::headless)streamInstance=std::make_unique<StreamInstance>();
         if (options.operation != Operation::stream) return runUtility(options);
@@ -144,6 +155,7 @@ int main(int argc, char** argv) {
         auto style=parent?WS_CHILD|WS_VISIBLE:WS_OVERLAPPEDWINDOW|(options.hidden?0:WS_VISIBLE);
         HWND window = CreateWindow(wc.lpszClassName, L"Arcsec | keyboard normal | Ctrl+Shift+I for immersive input", style, parent?0:options.windowX, parent?0:options.windowY, parent?bounds.right:1280, parent?bounds.bottom:760, parent, nullptr, instance, nullptr);
         if (!window) throw std::runtime_error("Window creation failed");
+        FileDropReceiver dropReceiver(window);
         std::printf("WINDOW_HANDLE=%llu\n",static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(window)));fflush(stdout);
         if(!parent)AppendMenuW(GetSystemMenu(window,FALSE),MF_STRING,0xe000,L"Fullscreen\tF11");
         if (options.fullscreen && !parent) fullscreen.toggle(window);

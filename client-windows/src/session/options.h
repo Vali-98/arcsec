@@ -3,7 +3,7 @@
 #include "../transport/connection.h"
 #include "../ui/profile.h"
 #include "../input/cursor_size.h"
-enum class Operation { stream,probe,pair,check,headless,files };
+enum class Operation { stream,probe,pair,check,headless,files,dropProbe };
 struct Options {
     Operation operation=Operation::stream;
     unsigned seconds=0,width=0,height=0,bitrate=12;

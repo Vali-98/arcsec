@@ -15,8 +15,10 @@ public partial class MainWindow : Window
     partial void InitializeDeveloperTools();
     partial void HideDeveloperPage();
 
-    public MainWindow()
+    public MainWindow():this(null){}
+    internal MainWindow(bool? backgroundPreference)
     {
+        if(backgroundPreference.HasValue)keepRunningInBackground=backgroundPreference.Value;
         InitializeComponent();
         Root.PreviewKeyDown+=Window_PreviewKeyDown;
         SourceInitialized+=(_,_)=>{if(System.Windows.PresentationSource.FromVisual(this) is System.Windows.Interop.HwndSource source)source.CompositionTarget.BackgroundColor=System.Windows.Media.Colors.Black;};
@@ -28,7 +30,10 @@ public partial class MainWindow : Window
         BitrateChoice.SelectedItem = new BitratePreset(BitratePreset.Nearest(profile.Bitrate));
         SwapBox.IsChecked = profile.Swap; FullscreenBox.IsChecked = profile.Fullscreen;
         CursorSizeChoice.ItemsSource=Enum.GetValues<CursorSizing>();CursorSizeChoice.SelectedItem=profile.CursorSize;
+        BackgroundBox.IsChecked=keepRunningInBackground;startupEnabled=StartupRegistration.IsEnabled;StartupBox.IsChecked=startupEnabled;
+        InitializeIntegrationSettings();
         loadingOptions=false;InitializeDeveloperTools();
+        InitializeDesktopIntegrations();
 
         session.Status += line => Dispatcher.BeginInvoke(() =>
         {
@@ -44,7 +49,10 @@ public partial class MainWindow : Window
         Deactivated+=(_,_)=>{if(streamButton!=null)streamButton.IsOpen=streamMenu?.IsOpen==true;streamNotifications?.SetVisible(false);session.SuspendInput(true);};
         metrics.Tick += (_, _) => UpdateMetrics(); metrics.Start();
         LocationChanged+=(_,_)=>PositionStreamControls();
-        Closing += (_, _) => { closing = true; operation?.Cancel(); session.Dispose(); metrics.Stop(); fileOperation?.Cancel();dragLifetime.Cancel();EndStreamView(); };
+        Closing += (_, e) => {
+            if(CanHideToTray && keepRunningInBackground && !ExitRequested){e.Cancel=true;EnterBackground();return;}
+            closing = true;unifiedSwitcher?.Dispose();directTransfers?.Dispose(); operation?.Cancel(); session.Dispose(); metrics.Stop(); fileOperation?.Cancel();dragLifetime.Cancel();EndStreamView();
+        };
         InitializeHostAvailability();
     }
 
@@ -65,6 +73,8 @@ public partial class MainWindow : Window
 
     void RefreshControls()
     {
+        unifiedSwitcher?.SetEnabled(CanHideToTray&&connected&&integrations.UnifiedSwitcher);
+        SetDirectDrops(CanHideToTray&&connected&&integrations.DirectDrops);
         AddressBox.IsEnabled = PortBox.IsEnabled = ResolutionBox.IsEnabled = SwapBox.IsEnabled = FullscreenBox.IsEnabled = !busy;
         RefreshConnectionActions();
         StreamStats.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
@@ -114,6 +124,7 @@ public partial class MainWindow : Window
                     if(session.Active&&session.WindowHandle!=0)
                     {
                         surface?.Attach(session.WindowHandle);connected=true;RefreshControls();
+                        _=SendIntegrationPreferences();
                         session.SetCursorSize(profile.CursorSize);PositionStreamControls();UpdateStreamInputFocus();
                         _=BrowseFilesAsync(folder);
                     }

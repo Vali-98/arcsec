@@ -40,6 +40,17 @@ try
     Require(listing.GetProperty("ok").GetBoolean()&&listing.GetProperty("entries")[0].GetProperty("name").GetString()=="roundtrip.bin","Listing differs.");
     var client=File.Exists("build/client/ArcsecClient.exe")?"build/client/ArcsecClient.exe":"dist/ArcsecClient.exe";
     await Run(client,"--check-virtual-files",name+"/roundtrip.bin",Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant());
+    Require((await Call("mkdir",name+"/nested")).GetProperty("ok").GetBoolean(),"Cannot create nested fixture.");
+    Require((await Call("mkdir",name+"/empty")).GetProperty("ok").GetBoolean(),"Cannot create empty fixture.");
+    using(var channel=new Channel())
+    {
+        await channel.Request("upload",name+"/nested/roundtrip.bin",payload.Length);
+        Require((await channel.Reply()).GetProperty("ok").GetBoolean(),"Nested upload refused.");
+        for(int offset=0;offset<payload.Length;offset+=65536)await channel.Send(payload.AsMemory(offset,Math.Min(65536,payload.Length-offset)));
+        Require((await channel.Reply()).GetProperty("ok").GetBoolean(),"Nested upload failed.");
+    }
+    await Run(client,"--check-virtual-tree",name,Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant());
+    await Run(client,"--check-desktop-rpc");
     using(var channel=new Channel())
     {
         await channel.Request("download",name+"/roundtrip.bin");var header=await channel.Reply();
@@ -59,7 +70,7 @@ try
     }
     await Task.Delay(300);
     Require((await Call("list",name)).GetProperty("entries").EnumerateArray().All(entry=>entry.GetProperty("name").GetString()!="interrupted.bin"),"Interrupted upload became visible.");
-    await Run("ssh","-o","BatchMode=yes",mac,$"set -eu; cd \"$HOME/arcsec/{name}\"; for f in .arcsec-upload-*; do [ ! -e \"$f\" ] || exit 1; done; ln -s \"$HOME\" outside-link");
+    await Run("ssh","-o","BatchMode=yes",mac,$"set -eu; cd \"$HOME/arcsec/{name}\"; test -z \"$(find . -name '.arcsec-upload-*' -print -quit)\"; ln -s \"$HOME\" outside-link");
     Require(!(await Call("list",name+"/outside-link")).GetProperty("ok").GetBoolean(),"Symlink traversal accepted.");
     media=Start("build/windows/Release/ArcsecStream.exe",["--headless","--seconds","4"]);
     var mediaOutput=media.StandardOutput.ReadToEndAsync();var mediaErrors=media.StandardError.ReadToEndAsync();

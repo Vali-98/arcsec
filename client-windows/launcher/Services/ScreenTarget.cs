@@ -9,6 +9,23 @@ public static class ScreenTarget
     [DllImport("user32")] static extern nint MonitorFromWindow(nint window,uint flags);
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern bool GetMonitorInfo(nint monitor,ref MonitorInfo info);
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern bool EnumDisplaySettings(string device,int mode,nint data);
+    [DllImport("user32")]static extern uint GetDpiForWindow(nint window);
+    [StructLayout(LayoutKind.Sequential)]struct Point{public int X,Y;}
+    [DllImport("user32")]static extern nint MonitorFromPoint(Point point,uint flags);
+    [DllImport("user32",CharSet=CharSet.Unicode)]static extern nint CreateWindowEx(int ex,string type,string title,uint style,int x,int y,int width,int height,nint parent,nint menu,nint instance,nint parameter);
+    [DllImport("user32")]static extern bool DestroyWindow(nint window);
+    [DllImport("user32")]static extern uint GetDpiForSystem();
+    public static (System.Windows.Rect Work,double Scale) PrimaryWorkArea()
+    {
+        var info=new MonitorInfo{Size=Marshal.SizeOf<MonitorInfo>(),Device=""};
+        if(!GetMonitorInfo(MonitorFromPoint(default,1),ref info) || (info.Flags&1)==0)throw new InvalidOperationException("Cannot read the primary display.");
+        // A hidden window on that monitor gives its current per-monitor DPI,
+        // independent of the foreground app or the switcher's previous monitor.
+        var probe=CreateWindowEx(0,"STATIC","",0x80000000,info.Monitor.Left,info.Monitor.Top,1,1,0,0,0,0);
+        uint dpi;try{dpi=probe!=0?GetDpiForWindow(probe):GetDpiForSystem();}finally{if(probe!=0)DestroyWindow(probe);}
+        double scale=Math.Max(96,dpi)/96d;
+        return (new System.Windows.Rect(info.Work.Left,info.Work.Top,info.Work.Right-info.Work.Left,info.Work.Bottom-info.Work.Top),scale);
+    }
     public static (int Width,int Height,int X,int Y) Get(Window window,int resolution)
     {
         var info=new MonitorInfo{Size=Marshal.SizeOf<MonitorInfo>(),Device=""};

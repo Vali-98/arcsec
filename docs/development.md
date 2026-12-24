@@ -28,6 +28,15 @@ snapshots, and integration checks are optional, used when their areas change.
 Visible input tests require explicit authorization. The optional integration check
 uses the .NET 10 SDK and an idle, paired Mac host; it does not run during builds.
 
+Integration checks cover file/folder export formats, authenticated desktop RPC,
+and concurrent media. `host-macos/Tools/NativeDropFixture.swift` is an opt-in
+AppKit receiver for `ArcsecClient --check-native-drop`; run it only with an
+unlocked Mac and permission to move its pointer. It receives generated test files
+and folders in a temporary destination. Windows Explorer/browser drag gestures
+and global Alt+Tab remain interactive interoperability checks.
+Headless UI checks also verify nonblocking hover reads and isolated drag-worker
+startup, error propagation, and termination without starting an OLE gesture.
+
 The remaining PowerShell and Mac shell helpers support development SSH deployment,
 keychain signing, and launching. Make is the public entry point.
 

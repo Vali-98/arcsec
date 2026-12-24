@@ -15,7 +15,7 @@ public:
     bool enabled=true;
 private:
     static LRESULT CALLBACK keyboardHook(int, WPARAM, LPARAM);
-    LRESULT keyboard(WPARAM, const KBDLLHOOKSTRUCT&);
+    LRESULT keyboard(WPARAM, const KBDLLHOOKSTRUCT&, bool nextCalled = false, LRESULT nextResult = 0);
     bool move(POINT, bool clamp);
     void toggleImmersive();
     void activate();

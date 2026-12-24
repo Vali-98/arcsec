@@ -37,6 +37,9 @@ Maximum payload: 16 MiB. The leading bytes distinguish payload types:
   fields are zero. Kind 4 echoes the input probe timestamp in width and reports
   host input-queue delay in microseconds in height; other fields are zero.
   A status beginning `WARNING:` is nonfatal.
+  Kind 5 carries base64-encoded JSON desktop events (`open-link`, `drop-request`,
+  `drag-export`, `window-focus`), at most 32 KiB including the ARCS header. Payloads must never
+  enter diagnostics or connection-error buffers: URLs can contain secrets.
 - ARCA: four UInt32 words (magic, sample rate, channels=2, frame count), followed
   by interleaved little-endian float32 stereo PCM. Payload size must equal
   16 + frames*8; rates 8000..192000 and frame counts 1..16384 are accepted.
@@ -75,6 +78,11 @@ and the four-coordinate drop-target packet described below.
 | 9 ping | client microsecond timestamp (32-bit) | 0 | 0 |
 | 10 input probe | client microsecond timestamp (32-bit) | 0 | 0 |
 | 11 share target | normalized left | normalized top | normalized right |
+| 12 direct drag | normalized x | normalized y | move=0/drop=1/cancel=2 |
+
+Type 12 uses d for a nonzero server-issued drag nonce. It affects only the active
+native drag with that nonce, while direct drops are enabled. Consecutive moves
+coalesce; drop and cancel transitions retain their order.
 
 Type 11 uses d for normalized bottom; all four coordinates are 0..65535.
 All zeros hide the target. Otherwise left < right and top < bottom. Coordinates
@@ -106,7 +114,7 @@ pictures are still decoded in order.
 ## Shared-folder role
 
 After authentication, each role-1 connection performs one operation. It uses the
-same length framing, with an initial JSON request (up to 16 KiB). `path` is a
+same length framing, with an initial JSON request (up to 64 KiB). `path` is a
 relative slash-separated path under ~/arcsec; empty means the root. Absolute
 paths, dot/parent components, symlinks, and internal upload-temp names are rejected.
 An idle file session times out after 30 seconds. File I/O runs off the media queue.
@@ -114,6 +122,11 @@ An idle file session times out after 30 seconds. File I/O runs off the media que
 - `list`: response `{ok:true,entries:[{name,path,directory,size}]}`. Hidden files
   and symlinks are omitted. At most 10000 entries/4 MiB response.
 - `mkdir`: creates one directory; response `{ok:true}`.
+- `tree`: recursive folder manifest, including hidden files but excluding
+  internal staging entries. Limited to 10,000 items, 64 levels, and 2 GiB per file.
+- `open-folder`: opens the requested shared directory in Finder on the Mac;
+  response `{ok:true}`. Requires an active stream. Files and paths outside the
+  shared root are rejected. Opening Finder runs on the main actor.
 - `download`: response `{ok:true,size}`, then length-framed binary chunks up to
   65536 bytes until exactly size bytes have been sent.
 - `upload`: request also includes size (0..2 GiB). Server responds `{ok:true}`;
@@ -129,3 +142,57 @@ The Windows UI talks to the native helper through binary stdin/stdout. The
 helper emits ARCF after authentication, then forwards file frames. This marker
 is local IPC only, not part of the network protocol. Credentials remain inside
 the native helper; no plaintext token crosses that pipe.
+
+## Desktop integrations
+
+All `desktop-*`, `drop-*`, and `export-*` operations require a configured stream
+and the same paired credential as its viewer. Desktop requests use role 1 with
+`path:""`. `desktop-preferences` advertises `linkReceiver` support, enables `drops`,
+and reports active Windows `switcher` routing for that session. The Mac owns the
+link-forwarding setting; advertising a receiver does not enable forwarding.
+The legacy `links` field is accepted as receiver capability for older clients.
+Active unified routing suppresses the local Mac Option+Tab switcher; turning it
+off or disconnecting restores the Mac preference, including immersive input.
+The switcher flag also enables focus tracking. Disconnect clears session flags.
+`window-focus` contains
+the focused Mac window `id` (zero when unavailable). `desktop-list` also includes
+`focused`. Focus notifications use Accessibility observers and do not capture previews.
+
+- `desktop-list`, `desktop-preview`, `desktop-activate`, `desktop-close`: window
+  catalog, bounded on-demand PNG preview, activation, and normal close by a
+  previously listed window ID. Closing presses the Mac window's Accessibility
+  close button and preserves app save prompts.
+- `desktop-link-ack`: acknowledgement by event ID with `opened` true/false;
+  failure or timeout opens the URL in the previous Mac browser.
+- `desktop-drag-begin`: named root items plus gesture ID and normalized position;
+  returns a nonce for type 12. `desktop-drag-abort` cancels that gesture.
+- A native Mac file-promise receiver chooses a destination. `drop-request`
+  supplies its capability token and the Windows source item ID. `drop-mkdir`
+  and `drop-upload` write within private staging; `desktop-drop-complete` commits
+  that root atomically. `desktop-drop-cancel` removes incomplete staging.
+- A Mac edge catcher offers explicitly dragged file URLs as a `drag-export`
+  event. `desktop-export-offer` claims its one-use offer and returns scoped root
+  capabilities. `export-tree` and `export-download` read only those roots;
+  `desktop-export-release` revokes them after copying or cancellation.
+
+The Windows reverse drag runs in a windowless worker mode of the same executable
+and uses physical button state across its OLE thread. Scoped capabilities travel
+over inherited pipes, never command-line arguments. A stalled worker can be
+terminated without closing the stream. A destination that reads during hover
+receives `E_PENDING` immediately instead of blocking the OLE drag loop.
+The native shell drag-image helper supplies file-icon and drop-description
+feedback; its private memory/stream formats are copied with a 16 MiB limit.
+The Mac offers a newly started file drag before it reaches the edge. Windows
+keeps one idle worker warm while direct drops are enabled and connected, then
+claims metadata and prepares the file-specific shell image in advance.
+A separate boundary signal starts OLE capture; releasing inside the stream
+cancels preparation without copying file contents.
+Crossing the stream boundary fetches no file contents. Virtual metadata is
+available during hover; content is read after release at the destination.
+Preparation has a 10-second deadline and stalled downloads have a 30-second
+idle deadline. The OLE apartment remains available for deferred cached reads.
+
+Capability paths replace filesystem paths for direct drops. They cannot name an
+arbitrary destination or read files that were not offered. Unclaimed offers
+expire after 30 seconds; idle capabilities expire after 30 minutes. Stream
+disconnect revokes all of them. Direct copies never move originals.

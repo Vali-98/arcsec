@@ -6,6 +6,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_executable(ArcsecClient WIN32
     "${CMAKE_CURRENT_BINARY_DIR}/app.rc"
     src/app.cpp
+    src/input/file_drop_receiver.cpp
     src/app.manifest
     src/ui/profile.cpp
     src/security/device_token.cpp

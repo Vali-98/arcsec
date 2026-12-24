@@ -138,7 +138,7 @@ import ApplicationServices
     }
     private func commit(_ id:CGWindowID){
         guard let window=model.windows.first(where:{$0.id==id})else{dismiss();return}
-        dismiss();SwitcherWindows.activate(window)
+        dismiss();Task{do{try await SwitcherWindows.activate(window)}catch{status?(error.localizedDescription)}}
     }
     private func dismiss(){
         active=false;commitPending=false;generation=UUID();previews.cancel();panel?.orderOut(nil)

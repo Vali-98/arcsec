@@ -13,6 +13,13 @@ public static class ProfileStore
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern bool WritePrivateProfileString(string section, string key, string value, string path);
     static string Read(string section, string key, string fallback = "") { var value = new StringBuilder(8192); GetPrivateProfileString(section, key, fallback, value, 8192, FilePath); return value.ToString(); }
     static int Number(string section, string key, int fallback) => int.TryParse(Read(section,key), out int value) ? value : fallback;
+    internal static bool ReadAppOption(string key,bool fallback=false)=>Read("application",key,fallback?"1":"0")=="1";
+    internal static void SaveAppOption(string key,bool value)
+    {
+        Directory.CreateDirectory(Folder);
+        if(!File.Exists(FilePath))File.WriteAllText(FilePath,"",Encoding.Unicode);
+        if(!WritePrivateProfileString("application",key,value?"1":"0",FilePath))throw new IOException("Cannot save application settings.");
+    }
     public static HostProfile Load()
     {
         var address = Read("connection", "host");

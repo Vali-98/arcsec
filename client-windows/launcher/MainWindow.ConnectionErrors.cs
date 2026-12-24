@@ -8,7 +8,7 @@ public partial class MainWindow
         ConnectionErrorTitle.Text=title;ConnectionErrorMessage.Text=message;
         ConnectionErrorCard.Visibility=Visibility.Visible;
         if(connected&&streamNotifications!=null)
-            streamNotifications.ShowMessage($"{title}: {message}");
+            streamNotifications.ShowError($"{title}: {message}");
         else ShowSettingsPage(false);
     }
     internal void ShowConnectionError(string title,string message)

@@ -11,9 +11,13 @@ final class SharedFilesSession: @unchecked Sendable {
     private var remaining: UInt64 = 0
     private let maximum: UInt64 = 2 * 1024 * 1024 * 1024
     private var activity = Date()
-    init(client: NWConnection) { self.client = client }
+    private let canOpenFolder:@Sendable ()->Bool
+    private let desktopCommand:([String:Any],@escaping ([String:Any])->Void)->Void
+    private let dropDestinations:DropDestinations?
+    private let dragExports:DragExports?
+    init(client: NWConnection,canOpenFolder:@escaping @Sendable ()->Bool={false},dropDestinations:DropDestinations?=nil,dragExports:DragExports?=nil,desktopCommand:@escaping ([String:Any],@escaping ([String:Any])->Void)->Void={_,reply in reply(["ok":false,"error":"Desktop control unavailable"])}) { self.client = client;self.canOpenFolder=canOpenFolder;self.dropDestinations=dropDestinations;self.dragExports=dragExports;self.desktopCommand=desktopCommand }
     deinit { try? file?.close(); if let temporary { try? FileManager.default.removeItem(at: temporary) } }
-    func start() { queue.async { self.checkIdle() }; receiveFrame(max: 16384) { [weak self] data in self?.request(data) } }
+    func start() { queue.async { self.checkIdle() }; receiveFrame(max: 65536) { [weak self] data in self?.request(data) } }
     private func checkIdle() {
         queue.asyncAfter(deadline:.now()+10) { [weak self] in
             guard let self else { return }
@@ -23,24 +27,36 @@ final class SharedFilesSession: @unchecked Sendable {
     }
 
     private func path(_ relative: String) throws -> URL {
-        guard relative.count <= 4096, !relative.hasPrefix("/"), !relative.contains("\\"), !relative.contains("\0") else { throw failure("Invalid shared-folder path") }
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        var result = root
-        let parts = relative.isEmpty ? [] : relative.components(separatedBy: "/")
-        for part in parts {
-            guard !part.isEmpty, part != ".", part != "..", !part.hasPrefix(".arcsec-") else { throw failure("Invalid shared-folder path") }
-        }
-        for part in [""] + parts {
-            if !part.isEmpty { result.appendPathComponent(part) }
-            if (try? result.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { throw failure("Symbolic links are not shared") }
-        }
-        return result
+        try SharedFolderPath.resolve(relative,root:root)
     }
     private func request(_ data: Data) {
         do {
             guard let request = try JSONSerialization.jsonObject(with: data) as? [String: Any], let operation = request["operation"] as? String, let relative = request["path"] as? String else { throw failure("Invalid file request") }
-            let location = try path(relative)
+            if operation.hasPrefix("desktop-") {
+                guard canOpenFolder()else{throw failure("Connect a stream before using desktop integration")}
+                desktopCommand(request){[self] reply in queue.async{self.response(reply,done:true)}};return
+            }
+            let location:URL
+            if operation=="drop-upload" || operation=="drop-mkdir" {
+                guard canOpenFolder(),let dropDestinations else{throw failure("Drop unavailable")}
+                location=try dropDestinations.resolve(relative)
+            }else if operation=="export-tree" || operation=="export-download" {
+                guard canOpenFolder(),let dragExports else{throw failure("Export unavailable")};location=try dragExports.resolve(relative)
+            }else{location=try path(relative)}
             switch operation {
+            case "tree","export-tree":
+                let directory=operation=="tree" ? try SharedFolderPath.directory(relative,root:root):location
+                response(["ok":true,"entries":try SharedFolderManifest.entries(at:directory,relative:relative)],done:true)
+            case "open-folder":
+                guard canOpenFolder() else{throw failure("Connect a stream before opening Finder")}
+                _=try SharedFolderPath.directory(relative,root:root)
+                Task{@MainActor [self] in
+                    do {
+                        guard canOpenFolder() else{throw failure("The stream is disconnected")}
+                        try await SharedFolderFinder.open(relative,root:root)
+                        queue.async{self.response(["ok":true],done:true)}
+                    }catch{queue.async{self.response(["ok":false,"error":error.localizedDescription],done:true)}}
+                }
             case "list":
                 let children = try FileManager.default.contentsOfDirectory(at: location, includingPropertiesForKeys: [.isDirectoryKey,.isSymbolicLinkKey,.fileSizeKey], options: [.skipsHiddenFiles])
                 guard children.count <= 10000 else { throw failure("Folder has too many entries") }
@@ -50,16 +66,16 @@ final class SharedFilesSession: @unchecked Sendable {
                     return ["name":child.lastPathComponent,"path":relative.isEmpty ? child.lastPathComponent : relative + "/" + child.lastPathComponent,"directory":values.isDirectory == true,"size":values.fileSize ?? 0]
                 }
                 response(["ok":true,"entries":entries], done: true)
-            case "mkdir":
+            case "mkdir","drop-mkdir":
                 guard !relative.isEmpty else { throw failure("Choose a folder name") }
                 try FileManager.default.createDirectory(at: location, withIntermediateDirectories: false)
                 response(["ok":true], done: true)
-            case "download":
+            case "download","export-download":
                 let values = try location.resourceValues(forKeys: [.isRegularFileKey,.fileSizeKey])
                 guard values.isRegularFile == true, let size = values.fileSize, size >= 0, UInt64(size) <= maximum else { throw failure("Only regular files up to 2 GB can be downloaded") }
                 file = try FileHandle(forReadingFrom: location); remaining = UInt64(size)
                 response(["ok":true,"size":size]) { [weak self] in self?.sendDownload() }
-            case "upload":
+            case "upload","drop-upload":
                 guard !relative.isEmpty, let size = request["size"] as? UInt64, size <= maximum else { throw failure("Only files up to 2 GB can be uploaded") }
                 guard !FileManager.default.fileExists(atPath: location.path) else { throw failure("A file with this name already exists") }
                 target = location; remaining = size

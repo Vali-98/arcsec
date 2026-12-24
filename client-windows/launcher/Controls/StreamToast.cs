@@ -20,6 +20,7 @@ public sealed class StreamToast : Border
         label=new TextBlock{Foreground=Brushes.White,FontSize=14,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap,MaxWidth=390};
         row.Children.Add(label);Child=row;SetImmersive(true);
     }
-    public void SetImmersive(bool enabled){icon.Visibility=Visibility.Visible;label.Text=enabled?"Immersive keyboard on":"Immersive keyboard off";}
-    public void SetMessage(string message){icon.Visibility=Visibility.Collapsed;label.Text=message;}
+    void SetTone(bool error){Background=new SolidColorBrush(error?Color.FromRgb(105,35,42):Color.FromRgb(30,73,115));BorderBrush=new SolidColorBrush(error?Color.FromRgb(174,72,81):Color.FromRgb(66,113,157));}
+    public void SetImmersive(bool enabled){SetTone(false);icon.Visibility=Visibility.Visible;label.Text=enabled?"Immersive keyboard on":"Immersive keyboard off";}
+    public void SetMessage(string message,bool error=false){SetTone(error);icon.Visibility=Visibility.Collapsed;label.Text=message;}
 }

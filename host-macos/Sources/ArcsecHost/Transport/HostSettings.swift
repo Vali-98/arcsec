@@ -103,6 +103,8 @@ extension Host {
         }
     }
     func stopSession() {
+        viewerCredential=nil
+        MainRunLoop.perform{self.desktop.reset()}
         audio.stop()
         guard !configuring else { return }
         let old = invalidatePipeline()

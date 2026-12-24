@@ -21,16 +21,19 @@ struct IdleActivityBackend {
     private var timer:Timer?
     private var observers:[NSObjectProtocol]=[]
     private var enabled=false,suspended=false,reportedFailure=false
+    private var preventLock=true
     var onError:((String)->Void)?
     init(backend:IdleActivityBackend = .system,scheduleTimer:Bool=true){
         self.backend=backend;self.scheduleTimer=scheduleTimer
         let center=NSWorkspace.shared.notificationCenter
-        observers.append(center.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.suspend()}})
-        observers.append(center.addObserver(forName:NSWorkspace.didWakeNotification,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.resume()}})
+        observers.append(center.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main){[weak self] _ in Task{@MainActor in self?.suspend()}})
+        observers.append(center.addObserver(forName:NSWorkspace.didWakeNotification,object:nil,queue:.main){[weak self] _ in Task{@MainActor in self?.resume()}})
     }
-    func setEnabled(_ value:Bool){
+    func setEnabled(_ value:Bool,preventLock:Bool=true){
+        let changed=self.preventLock != preventLock
+        self.preventLock=preventLock
         enabled=value
-        if value{acquire()}else{release()}
+        if value{acquire();if changed{pulse()}}else{release()}
     }
     func stop(){setEnabled(false)}
     func suspend(){suspended=true;release()}
@@ -44,12 +47,12 @@ struct IdleActivityBackend {
         }
         pulse()
         if scheduleTimer {
-            let timer=Timer(timeInterval:15,repeats:true){[weak self] _ in MainActor.assumeIsolated{self?.pulse()}}
+            let timer=Timer(timeInterval:15,repeats:true){[weak self] _ in Task{@MainActor in self?.pulse()}}
             self.timer=timer;RunLoop.main.add(timer,forMode:.common)
         }
     }
     func pulse(){
-        guard enabled,!suspended,!assertions.isEmpty else{return}
+        guard enabled,preventLock,!suspended,!assertions.isEmpty else{return}
         if !backend.resetIdle(),!reportedFailure{reportedFailure=true;onError?("Cannot prevent the screen saver while hosting.")}
     }
     private func release(){

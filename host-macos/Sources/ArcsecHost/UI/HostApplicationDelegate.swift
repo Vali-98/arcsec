@@ -9,6 +9,8 @@ import SwiftUI
     private var terminating=false,answered=false
     private var signals:[DispatchSourceSignal]=[]
     private var deadline:Timer?
+    private var receivedLinks=false
+    func application(_ application:NSApplication,open urls:[URL]){receivedLinks=true;host.desktop.links.handle(urls)}
     func applicationDidFinishLaunching(_ notification:Notification){
         for number in [SIGTERM,SIGINT]{
             signal(number,SIG_IGN)
@@ -18,6 +20,9 @@ import SwiftUI
         }
         let event=NSAppleEventManager.shared().currentAppleEvent
         let login=event?.paramDescriptor(forKeyword:keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        // AppKit invalidates this descriptor when the launch event finishes.
+        // Copy the value before the first await rather than retaining the event.
+        let linkLaunch=event?.descriptorType == typeAppleEvent && event?.eventID == AEEventID(kAEGetURL)
         Task{
             do {
                 try await host.prepare();let control=HostControlModel(host:host);model=control
@@ -35,7 +40,7 @@ import SwiftUI
                 }
                 menu=HostMenu(model:control)
                 if control.autoHost || CommandLine.arguments.contains("--host"){await control.start()}
-                if !login && !CommandLine.arguments.contains("--background"){menu?.showDefault()}
+                if !login && !receivedLinks && !linkLaunch && !CommandLine.arguments.contains("--background"){menu?.showDefault()}
             }catch{
                 log("START FAILED: \(error.localizedDescription)")
                 if CommandLine.arguments.contains("--lifecycle-self-test")||CommandLine.arguments.contains("--snapshot-ui"){exit(1)}
@@ -48,8 +53,9 @@ import SwiftUI
         if terminating{return .terminateLater};terminating=true
         model?.switcher.stop()
         model?.idleGuard.stop()
+        host.desktop.reset()
         Task{await host.stopHosting();finish(sender)}
-        let timeout=Timer(timeInterval:4,repeats:false){[weak self] _ in MainActor.assumeIsolated{
+        let timeout=Timer(timeInterval:4,repeats:false){[weak self] _ in Task{@MainActor in
             guard let self,!self.answered else{return};self.host.displays.restore();log("Shutdown cleanup deadline reached; completing termination");self.finish(sender)
         }}
         deadline=timeout;RunLoop.main.add(timeout,forMode:.common)

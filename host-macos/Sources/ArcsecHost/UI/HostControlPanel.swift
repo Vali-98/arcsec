@@ -36,6 +36,7 @@ struct HostControlPanel:View {
                 if model.loginNeedsApproval{HStack{Text("Approval required in Login Items.").font(.system(size:12)).foregroundStyle(muted);Spacer();Button("Open Login Items"){model.openLoginSettings()}}}
                 Toggle("Start hosting when the app opens",isOn:$model.autoHost).toggleStyle(.switch)
                 Toggle("Keep Mac awake while hosting",isOn:$model.keepAwakeWhileHosting).toggleStyle(.switch)
+                Toggle("Prevent automatic lock while hosting",isOn:$model.preventLockWhileHosting).toggleStyle(.switch)
             }
             card{
                 Text("Host").font(.system(size:18,weight:.semibold))
@@ -46,11 +47,16 @@ struct HostControlPanel:View {
                 HStack{Text("Accessibility").frame(width:155,alignment:.leading);Text(AXIsProcessTrusted() ? "Allowed":"Required").foregroundStyle(muted);Spacer();Button("Open settings"){model.openPermissions("Privacy_Accessibility")}}
             }
             card{
-                Text("Alt+Tab").font(.system(size:18,weight:.semibold))
+                Text("Local Option+Tab").font(.system(size:18,weight:.semibold))
                 Toggle("Enable window switcher",isOn:$model.altTabEnabled).toggleStyle(.switch)
                 Picker("Mode",selection:$model.altTabMode){ForEach(SwitcherMode.allCases){mode in Text(mode.label).tag(mode)}}.disabled(!model.altTabEnabled)
-                Text("Option+Tab on Mac. Alt+Tab with immersive keyboard on Windows.").font(.system(size:12)).foregroundStyle(muted)
+                Text("Available when disconnected or unified switching is off. Alt+Tab through immersive keyboard.").font(.system(size:12)).foregroundStyle(muted)
                 if !model.switcherStatus.isEmpty{Text(model.switcherStatus).font(.system(size:12)).foregroundStyle(muted)}
+            }
+            card{
+                Text("Links").font(.system(size:18,weight:.semibold))
+                Toggle("Open app links on Windows",isOn:Binding(get:{model.macLinksEnabled},set:{model.setMacLinks($0)})).toggleStyle(.switch).disabled(model.linksBusy)
+                Text("Uses the Windows browser while connected. Uses the previous Mac browser when disconnected.").font(.system(size:12)).foregroundStyle(muted)
             }
             card{Text("Diagnostics").font(.system(size:18,weight:.semibold));Button("Open logs"){model.openLogs()}}
         }

@@ -37,7 +37,8 @@ public partial class MainWindow
     }
     void FileButtons(bool enabled)
     {
-        RefreshFilesButton.IsEnabled=UploadButton.IsEnabled=enabled;
+        enabled=enabled && !(directTransfers?.HasCopies??false) && macExport==null;
+        RefreshFilesButton.IsEnabled=UploadButton.IsEnabled=OpenHostFolderButton.IsEnabled=enabled;
         UpButton.IsEnabled=enabled && folder.Length>0;
         FileList.IsEnabled=enabled;
         CancelTransferButton.Visibility=enabled?Visibility.Collapsed:Visibility.Visible;
@@ -50,10 +51,11 @@ public partial class MainWindow
         if(!profile.Paired){FileStatus.Text="Connect once to pair with the Mac, then refresh.";return;}
         if(!busy) { try { ReadForm(); } catch(Exception error) { UserAlerts.Show(this,"Shared folder",error.Message);return; } }
         fileOperation=new();FileButtons(false);
-        try{await action(fileOperation.Token);}
+        bool complete=false;
+        try{await action(fileOperation.Token);complete=true;}
         catch(OperationCanceledException){if(!closing)FileStatus.Text="Canceled.";}
         catch(Exception error){if(!closing){FileStatus.Text=error.Message;if(!quiet)UserAlerts.Show(this,"Shared folder",error.Message);}}
-        finally{fileOperation?.Dispose();fileOperation=null;if(!closing)FileButtons(true);}
+        finally{FinishTransfer(complete,fileOperation?.IsCancellationRequested==true);fileOperation?.Dispose();fileOperation=null;if(!closing)FileButtons(true);}
     }
     async Task BrowseFilesAsync(string path,bool quiet=false)
     {
@@ -65,17 +67,22 @@ public partial class MainWindow
         },quiet);
     }
     async void RefreshFiles_Click(object sender,RoutedEventArgs e)=>await BrowseFilesAsync(folder);
+    async void OpenHostFolder_Click(object sender,RoutedEventArgs e)=>await FilesOperation(cancel=>SharedFiles.OpenFolder(folder,cancel));
     async void Up_Click(object sender,RoutedEventArgs e)=>await BrowseFilesAsync(folder.Contains('/')?folder[..folder.LastIndexOf('/')]:"");
     async void FileList_DoubleClick(object sender,MouseButtonEventArgs e){if(IsFileAction(e.OriginalSource))return;if(e.OriginalSource is DependencyObject source && System.Windows.Controls.ItemsControl.ContainerFromElement(FileList,source)!=null && FileList.SelectedItem is SharedEntry {Directory:true} entry)await BrowseFilesAsync(entry.Path);}
     async Task UploadFiles(string[] files)
     {
         await FilesOperation(async cancel=>
         {
-            foreach(var file in files)
+            FileStatus.Text="Preparing copy...";
+            var items=await Task.Run(()=>TransferManifest.Local(files,cancel),cancel);
+            long total=items.Sum(item=>item.Size),copied=0;BeginTransfer("Copying to Mac",total);
+            foreach(var item in items)
             {
-                if(!File.Exists(file))throw new IOException("Choose files to upload; folder upload is not supported yet.");
-                var name=Path.GetFileName(file);FileStatus.Text=$"Uploading {name}...";
-                await SharedFiles.Upload(folder.Length==0?name:folder+"/"+name,file,cancel);
+                cancel.ThrowIfCancellationRequested();var destination=folder.Length==0?item.Relative:folder+"/"+item.Relative;
+                if(item.Directory){await SharedFiles.CreateFolder(destination,cancel);continue;}
+                FileStatus.Text=$"Copying {Path.GetFileName(item.Source)}...";
+                await SharedFiles.Upload(destination,item.Source,cancel,(done,_)=>ReportTransfer("Copying to Mac",copied+done,total));copied+=item.Size;
             }
             FileStatus.Text="Upload complete.";
         });
@@ -94,7 +101,7 @@ public partial class MainWindow
         if(sender is not System.Windows.Controls.Button {DataContext:SharedEntry {Directory:false} entry} || fileOperation!=null || !connected)return;
         var name=string.Concat(entry.Name.Select(c=>Path.GetInvalidFileNameChars().Contains(c)?'_':c));
         var dialog=new SaveFileDialog{FileName=name,OverwritePrompt=true};if(ShowFileDialog(dialog)!=true)return;
-        await FilesOperation(async cancel=>{FileStatus.Text=$"Downloading {entry.Name}...";await SharedFiles.Download(entry.Path,dialog.FileName,cancel);FileStatus.Text="Download complete.";});
+        await FilesOperation(async cancel=>{BeginTransfer("Copying to Windows",entry.Size);FileStatus.Text=$"Downloading {entry.Name}...";await SharedFiles.Download(entry.Path,dialog.FileName,cancel,(done,total)=>ReportTransfer("Copying to Windows",done,total));FileStatus.Text="Download complete.";});
     }
     void Files_DragOver(object sender,DragEventArgs e){e.Effects=e.Data.GetDataPresent(DataFormats.FileDrop)&&fileOperation==null?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;}
     void Files_Drop(object sender,DragEventArgs e){if(e.Data.GetData(DataFormats.FileDrop) is string[] files)AcceptDroppedFiles(files);}
@@ -104,20 +111,20 @@ public partial class MainWindow
         if(surface!=null){Activate();ShowSettingsPage(false);OpenStreamMenu();}
         await UploadFiles(files);
     }
-    void CancelFiles_Click(object sender,RoutedEventArgs e)=>fileOperation?.Cancel();
+    void CancelFiles_Click(object sender,RoutedEventArgs e){fileOperation?.Cancel();macExport?.Cancel();directTransfers?.CancelCopies();}
     void FileDrag_Start(object sender,MouseButtonEventArgs e)
     {
         if(IsFileAction(e.OriginalSource)){dragStart=null;return;}
-        dragStart=e.OriginalSource is DependencyObject source && System.Windows.Controls.ItemsControl.ContainerFromElement(FileList,source) is System.Windows.Controls.ListBoxItem {DataContext:SharedEntry {Directory:false}}
+        dragStart=e.OriginalSource is DependencyObject source && System.Windows.Controls.ItemsControl.ContainerFromElement(FileList,source) is System.Windows.Controls.ListBoxItem {DataContext:SharedEntry}
             ?e.GetPosition(FileList):null;
     }
-    void FileDrag_Move(object sender,MouseEventArgs e)
+    async void FileDrag_Move(object sender,MouseEventArgs e)
     {
         if(!connected||fileDrag.Active||dragStart is not Point start||e.LeftButton!=MouseButtonState.Pressed||fileOperation!=null)return;
         var point=e.GetPosition(FileList);
         if(Math.Abs(point.X-start.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(point.Y-start.Y)<SystemParameters.MinimumVerticalDragDistance)return;
         dragStart=null;
-        var entries=FileList.SelectedItems.Cast<SharedEntry>().Where(entry=>!entry.Directory).ToArray();if(entries.Length==0)return;
+        var entries=FileList.SelectedItems.Cast<SharedEntry>().ToArray();if(entries.Length==0)return;
         e.Handled=true;
         try
         {
@@ -126,11 +133,17 @@ public partial class MainWindow
                 session.SuspendInput(true);
                 // Release WPF/ListBox capture only after disabling popup auto-close.
                 Mouse.Capture(null);
-                var copied=VirtualFileDrag.Start(entries,dragLifetime.Token);
+                int ready=0;bool accepted=false;
+                var copied=await VirtualFileDrag.StartAsync(entries,dragLifetime.Token,new Progress<Arcsec.Models.TransferProgress>(value=>{
+                    if(integrations.TransferToasts)streamNotifications?.ShowTransfer(value);
+                }),()=>{Interlocked.Exchange(ref ready,1);Dispatcher.BeginInvoke(()=>{if(accepted&&integrations.TransferToasts)streamNotifications?.FinishTransfer("Copy complete",true);});},error=>Dispatcher.BeginInvoke(()=>{if(!closing&&error is not OperationCanceledException)ShowError("Cannot export files",error.Message);}));
+                accepted=copied;
+                if(integrations.TransferToasts&&(Volatile.Read(ref ready)==1||!copied))streamNotifications?.FinishTransfer(copied?"Copy complete":"Copy canceled",copied);
                 ClientDiagnostics.Write(copied?"Remote file drag completed.":"Remote file drag canceled.");
             }
         }
-        catch(Exception error){if(!closing)UserAlerts.Show(this,"Cannot export files",error.Message);}
+        catch(OperationCanceledException){}
+        catch(Exception error){if(!closing)ShowError("Cannot export files",error.Message);}
         finally{UpdateStreamInputFocus();}
     }
 }

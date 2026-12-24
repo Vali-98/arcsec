@@ -57,14 +57,20 @@ extension Host {
                 self.queue.async { self.sendStatus(client, message: "Pairing or authentication failed", error: true) }; return
             }
             self.authenticatedPeers.insert(id)
+            let peerCredential=Data(data[16..<48])
             if data[15] == 1 {
                 self.queue.async { self.sendStatus(client, message: "Authenticated") }
-                let session = SharedFilesSession(client: client)
+                let session = SharedFilesSession(client: client,canOpenFolder:{[weak self] in
+                    guard let self else{return false};return self.queue.sync{self.configuredConnection != nil && self.viewerCredential==peerCredential}
+                },dropDestinations:self.dropDestinations,dragExports:self.dragExports,desktopCommand:{[weak self] request,reply in MainRunLoop.perform{
+                    guard let self,self.queue.sync(execute:{self.configuredConnection != nil && self.viewerCredential==peerCredential})else{reply(["ok":false,"error":"Stream disconnected"]);return}
+                    if let result=self.desktop.immediateCommand(request){reply(result)}else{Task{@MainActor in reply(await self.desktop.command(request))}}
+                }})
                 self.fileSessions[id] = session; session.start()
             } else {
                 let accepted = self.queue.sync { () -> Bool in
                     guard self.connection == nil else { return false }
-                    self.connection = client; self.authenticatedConnection = client; return true
+                    self.connection = client; self.authenticatedConnection = client;self.viewerCredential=peerCredential; return true
                 }
                 guard accepted else { self.queue.async { self.sendStatus(client, message: "Host already has a viewer", error: true) };return }
                 self.inputQueue.async { self.input.releaseAll();self.input.reportPermission() }

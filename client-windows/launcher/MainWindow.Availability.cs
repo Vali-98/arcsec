@@ -14,7 +14,10 @@ public partial class MainWindow
         AddressBox.TextChanged+=(_,_)=>RestartHostAvailability();
         PortBox.TextChanged+=(_,_)=>RestartHostAvailability();
         availabilityTimer.Tick+=(_,_)=>{if(!busy && availabilityCheck==null)_=CheckHostAvailabilityAsync();};
-        Loaded+=(_,_)=>{if(IsVisible){availabilityTimer.Start();RestartHostAvailability();}};
+        IsVisibleChanged+=(_,_)=>{
+            if(IsVisible){metrics.Start();availabilityTimer.Start();RestartHostAvailability();}
+            else{metrics.Stop();availabilityTimer.Stop();PauseHostAvailability();}
+        };
         Closing+=(_,_)=>{availabilityTimer.Stop();availabilityCheck?.Cancel();};
         RefreshConnectionActions();
     }

@@ -9,7 +9,7 @@ public sealed class SingleInstance : IDisposable
     readonly EventWaitHandle? activation;
     readonly RegisteredWaitHandle? registration;
     public bool IsPrimary { get; }
-    public SingleInstance(string scope, Action activate)
+    public SingleInstance(string scope, Action activate,bool activateExisting=true)
     {
         var name=@"Local\Arcsec."+scope+"."+WindowsIdentity.GetCurrent().User!.Value;
         mutex=new Mutex(true,name,out var created);IsPrimary=created;
@@ -18,7 +18,7 @@ public sealed class SingleInstance : IDisposable
             activation=new EventWaitHandle(false,EventResetMode.AutoReset,name+".Activate");
             registration=ThreadPool.RegisterWaitForSingleObject(activation,(_,_)=>activate(),null,Timeout.Infinite,false);
         }
-        else
+        else if(activateExisting)
         {
             for(var attempt=0;attempt<20;attempt++)
             {

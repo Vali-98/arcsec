@@ -33,6 +33,7 @@ public partial class MainWindow
         savedStyle=WindowStyle;savedResize=ResizeMode;savedState=WindowState;savedBounds=new Rect(Left,Top,Width,Height);
         Root.Visibility=Visibility.Collapsed;StreamStage.Visibility=Visibility.Visible;
         surface=new StreamSurface{Focusable=true};surface.FilesDropped+=AcceptDroppedFiles;StreamStage.Content=surface;UpdateLayout();
+        surface.DirectDrops=integrations.DirectDrops;surface.NativeDragged+=value=>directTransfers?.Handle(value);
         streamNotifications=new StreamNotifications(StreamStage);streamNotifications.SetVisible(IsActive);
         streamMenu=new Popup{PlacementTarget=StreamStage,Placement=PlacementMode.Relative,AllowsTransparency=true,StaysOpen=true};
         streamMenu.Closed+=(_,_)=>{UpdateStreamMenuChrome();UpdateStreamInputFocus();};
@@ -110,13 +111,16 @@ public partial class MainWindow
     void UpdateStreamInputFocus()
     {
         if(closing||surface==null)return;
-        var resume=fileDrag.CanResumeInput(IsActive,streamMenu?.IsOpen==true)&&buttonStart==null;
+        var resume=fileDrag.CanResumeInput(IsActive,streamMenu?.IsOpen==true)&&buttonStart==null&&!unifiedSwitcherOpen;
         session.SuspendInput(!resume);
         if(resume)surface.FocusStream();
     }
     void CloseMenu_Click(object sender,RoutedEventArgs e)=>CloseStreamMenu();
     void EndStreamView()
     {
+        unifiedSwitcher?.SetEnabled(false);
+        SetDirectDrops(false);
+        macExport?.Cancel();
         if(surface==null)return;
         streamNotifications?.Dispose();streamNotifications=null;
         CloseStreamMenu();if(streamButton!=null)streamButton.IsOpen=false;
