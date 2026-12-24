@@ -13,12 +13,16 @@ final class InputInjector {
     private var timer: DispatchSourceTimer?
     private var permissionWarning = false
     private var releasing=false
+    private var nativeFileDrag=false
+    private let eventSink:(CGEvent)->Void
+    private let permission:()->Bool
     private var lastClick: (button: Int, point: CGPoint, time: TimeInterval, count: Int64)?
     private var clickCounts: [Int: Int64] = [:]
     // Read only on inputQueue, including the main-actor drop target's snapshot.
     var dragState:(Bool,CGPoint){(buttons.contains(0),point)}
 
-    init(queue: DispatchQueue) {
+    init(queue: DispatchQueue,eventSink:@escaping(CGEvent)->Void={$0.post(tap:.cghidEventTap)},permission:@escaping()->Bool={AXIsProcessTrusted()}) {
+        self.eventSink=eventSink;self.permission=permission
         source?.localEventsSuppressionInterval = 0
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 0.5, repeating: .milliseconds(500))
@@ -31,6 +35,9 @@ final class InputInjector {
         self.timer = timer
         timer.resume()
     }
+    deinit{timer?.cancel()}
+    // Called on inputQueue only after the native drag has yielded file URLs.
+    func markNativeFileDrag(){nativeFileDrag=buttons.contains(0)}
     func reportPermission() {
         permissionWarning = false
         log("Accessibility input permission: \(AXIsProcessTrusted())")
@@ -47,7 +54,7 @@ final class InputInjector {
         guard let event else { return }
         event.flags = flags
         event.setIntegerValueField(.eventSourceUserData, value: releasing ? 0x41524352:0x41524353)
-        event.post(tap: .cghidEventTap)
+        eventSink(event)
     }
     // Wire: six big-endian UInt32 words; fixed 24-byte bounded input messages.
     func receive(_ data: Data) -> Bool {
@@ -61,7 +68,7 @@ final class InputInjector {
         lastPacket = DispatchTime.now().uptimeNanoseconds
         if words[1] == 5 { releaseAll(); return true }
         if words[1] == 6 { return true }
-        guard AXIsProcessTrusted() else {
+        guard permission() else {
             if !permissionWarning { log("INPUT BLOCKED: enable ArcsecHost in Privacy & Security > Accessibility"); permissionWarning = true }
             return true
         }
@@ -88,6 +95,7 @@ final class InputInjector {
         return true
     }
     private func key(_ code: CGKeyCode, down: Bool, repeatKey: Bool = false) {
+        if code==53 && down && !releasing{nativeFileDrag=false}
         if down {
             if code == 57 && !keys.contains(code) { capsLock.toggle() }
             keys.insert(code)
@@ -100,6 +108,7 @@ final class InputInjector {
         post(event)
     }
     private func button(_ code: Int, down: Bool) {
+        if code==0{nativeFileDrag=false}
         if down { buttons.insert(code) }
         else { guard buttons.remove(code) != nil else { return } }
         let type: CGEventType = code == 0 ? (down ? .leftMouseDown : .leftMouseUp) : code == 1 ? (down ? .rightMouseDown : .rightMouseUp) : (down ? .otherMouseDown : .otherMouseUp)
@@ -115,12 +124,18 @@ final class InputInjector {
         post(event)
     }
     func releaseAll() {
+        let cancelDrag=nativeFileDrag && buttons.contains(0)
+        nativeFileDrag=false
         releasing=true;defer{releasing=false}
         // Release ordinary keys before modifiers, then mouse buttons. Preserve
         // the Mac's caps-lock toggle rather than pretending it is a held key.
         let modifiers: Set<CGKeyCode> = [54,55,56,57,58,59,60,61,62,63]
         for code in keys.subtracting(modifiers).sorted() { key(code, down: false) }
         for code in keys.sorted() { key(code, down: false) }
+        // A synthetic cleanup release must not turn a Finder drag into a drop
+        // on the desktop. Cancel only a confirmed file drag, with modifiers
+        // already released, before allowing the mouse-up through.
+        if cancelDrag{key(53,down:true);key(53,down:false);log("File export: canceled native drag before input reset")}
         for code in buttons.sorted() { button(code, down: false) }
     }
 }

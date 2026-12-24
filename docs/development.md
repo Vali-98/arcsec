@@ -36,6 +36,8 @@ and folders in a temporary destination. Windows Explorer/browser drag gestures
 and global Alt+Tab remain interactive interoperability checks.
 Headless UI checks also verify nonblocking hover reads and isolated drag-worker
 startup, error propagation, and termination without starting an OLE gesture.
+`host-macos/Tools/InputResetTests.swift` uses a fake event sink to check native
+file-drag cancellation ordering and normal mouse-up behaviour without posting input.
 
 The remaining PowerShell and Mac shell helpers support development SSH deployment,
 keychain signing, and launching. Make is the public entry point.

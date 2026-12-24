@@ -104,6 +104,9 @@ Status reports the accepted dimensions/bitrate. Live bitrate is acknowledged onl
 after VideoToolbox accepts it. Focus loss, reset, disconnect, and two seconds
 without input release held keys/buttons. Client idle heartbeats run every 20 ms during an active session. Real input
 wakes the sender immediately; the heartbeat interval is not an input polling rate.
+For a confirmed native file drag, cleanup sends an unmodified Escape before
+mouse-up so Finder cannot turn the handoff into a local move. Ordinary physical
+mouse-up inside the Mac keeps its normal drop behaviour.
 The 256-packet queue coalesces consecutive moves and preserves transitions.
 Windows input sending is independent of decoding and presentation. Mac network,
 input injection, and video work use separate queues. Input and media share a

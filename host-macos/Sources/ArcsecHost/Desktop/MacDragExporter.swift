@@ -63,6 +63,9 @@ import AppKit
         guard !offeredGesture,Date().timeIntervalSince(offeredAt)>0.3,let host else{return};offeredAt=Date()
         do{
             let entries=try host.dragExports.register(urls)
+            // Arm cleanup protection before publishing the offer. This covers
+            // both the explicit handoff reset and an earlier capture/focus loss.
+            host.inputQueue.sync{host.input.markNativeFileDrag()}
             let offer=host.dragExports.offer(entries)
             offeredGesture=true;log("File export: native drag offered")
             host.queue.async{host.sendDesktopEvent(["kind":"drag-export","offer":offer]){sent in
