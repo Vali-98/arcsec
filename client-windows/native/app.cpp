@@ -23,7 +23,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     bool engine = false;
     for (const auto &arg : args)
         if (arg == L"--connect" || arg == L"--files" || arg == L"--check" || arg == L"--probe" ||
-            arg == L"--pair" || arg == L"--headless" || arg == L"--drop-probe")
+            arg == L"--pair" || arg == L"--headless" || arg == L"--benchmark" || arg == L"--drop-probe")
             engine = true;
     if (engine)
     {
@@ -38,12 +38,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     try
     {
         arcsec::Apartment apartment(RO_INIT_SINGLETHREADED);
-        if (count > 1 && args[1] == L"--check-files")
-        {
-            auto entries = arcsec::Files::list(L"");
-            std::printf("File channel available; %zu entries\n", entries.size());
-            return 0;
-        }
         INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES};
         InitCommonControlsEx(&controls);
         bool snapshot = count >= 3 && args[1] == L"--snapshot";

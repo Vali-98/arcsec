@@ -9,6 +9,8 @@ struct PlayerOptions {
     int frameLimit = 0;
     std::string snapshot;
     bool performance = false;
+    bool offscreen = false;
+    unsigned frameRate = 90;
 };
 class VideoPlayer {
 public:

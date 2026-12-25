@@ -35,6 +35,6 @@ int runFilesProxy(const Options& options) {
     channel.shutdown();
     // On a remote failure, unblock an upload which is waiting for UI input.
     CancelSynchronousIo(upload.native_handle()); upload.join();
-    if(failed)throw std::runtime_error("Shared-folder connection failed");
+    if(failed)throw std::runtime_error("File-transfer connection failed");
     return 0;
 }

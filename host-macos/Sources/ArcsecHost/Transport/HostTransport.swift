@@ -60,7 +60,7 @@ extension Host {
             let peerCredential=Data(data[16..<48])
             if data[15] == 1 {
                 self.queue.async { self.sendStatus(client, message: "Authenticated") }
-                let session = SharedFilesSession(client: client,canOpenFolder:{[weak self] in
+                let session = FileTransferSession(client: client,isViewerActive:{[weak self] in
                     guard let self else{return false};return self.queue.sync{self.configuredConnection != nil && self.viewerCredential==peerCredential}
                 },dropDestinations:self.dropDestinations,dragExports:self.dragExports,desktopCommand:{[weak self] request,reply in MainRunLoop.perform{
                     guard let self,self.queue.sync(execute:{self.configuredConnection != nil && self.viewerCredential==peerCredential})else{reply(["ok":false,"error":"Stream disconnected"]);return}
@@ -74,8 +74,21 @@ extension Host {
                 }
                 guard accepted else { self.queue.async { self.sendStatus(client, message: "Host already has a viewer", error: true) };return }
                 self.inputQueue.async { self.input.releaseAll();self.input.reportPermission() }
-                self.queue.async { self.sendStatus(client, message: "Authenticated; performance-v1") }
-                let input = InputSession(host:self,client:client);self.inputSessions[id]=input;input.start()
+                do {
+                    guard case let .hostPort(peer,_) = client.endpoint else {throw NSError(domain:"UDP peer unavailable",code:1)}
+                    let datagram=try HostDatagram(peer:String(describing:peer))
+                    self.queue.sync{self.datagram=datagram}
+                    let input = InputSession(host:self,client:client);self.inputSessions[id]=input
+                    datagram.start(input:{[weak self] data in self?.networkQueue.async{[weak self] in self?.inputSessions[id]?.consume(data)}},recover:{[weak self,weak client] in
+                        guard let self,let client else{return};self.queue.async{if self.connection === client {self.requestKeyframe()}}
+                    },statistics:{[weak self,weak client] stats in
+                        guard let self,let client else{return};self.queue.async{self.updateDatagramStatistics(stats,client:client)}
+                    },failed:{[weak self,weak client] in
+                        guard let self,let client else{return};self.queue.async{if self.connection === client{self.sendStatus(client,message:"UDP stream stopped responding",error:true)}}
+                    })
+                    self.queue.async { self.sendStatus(client, message: "Authenticated; performance-v1; fps-v1; \(datagram.offer)") }
+                    input.start()
+                }catch{self.queue.async{self.sendStatus(client,message:"UDP setup failed",error:true)}}
             }
         }
     }

@@ -12,9 +12,28 @@
 #include "../src/input/remote_cursor.h"
 #include "../src/input/cursor_size.h"
 #include "../src/video/performance.h"
+#include "../src/video/frame_queue.h"
+#include "../src/session/frame_rate.h"
 void require(bool result,const char* label) { if (!result) throw std::runtime_error(label); }
 int main() {
     try {
+        require(validFrameRate(60)&&validFrameRate(90)&&validFrameRate(120)&&validFrameRate(240)&&validFrameRate(165)&&validFrameRate(360),"Presets and native rates must be accepted");
+        require(!validFrameRate(0)&&!validFrameRate(23)&&!validFrameRate(1001),"Out-of-range frame rates must be rejected");
+        require(frameRatesForMonitor(165)==std::vector<unsigned>{60,90,120,165},"165 Hz monitor options must include native and hide 240");
+        require(frameRatesForMonitor(60)==std::vector<unsigned>{60},"60 Hz monitor must hide higher rates");
+        require(frameRatesForMonitor(240)==std::vector<unsigned>{60,90,120,240},"Native preset must not appear twice");
+        require(frameRatesForMonitor(144)==std::vector<unsigned>{60,90,120,144},"144 Hz native option must follow the presets");
+        require(frameRatesForMonitor(360)==std::vector<unsigned>{60,90,120,240,360},"Native rates above 255 must remain available");
+        require(frameRateForMonitor(165,60)==60&&frameRateForMonitor(240,165)==165&&frameRateForMonitor(90,165)==90,"Monitor changes must cap the selected rate");
+        auto highRate=InputPacket{InputKind::configure,1920,1080,10,360u<<8}.bytes();
+        require(highRate[20]==0&&highRate[21]==1&&highRate[22]==0x68&&highRate[23]==0,"Native rates above 255 must retain all configure bits");
+        FrameQueue<int> frames;unsigned discarded=0;
+        require(frames.push(1,100)==0&&frames.push(2,110)==0,"Presentation must absorb a two-frame burst");
+        require(frames.take(120,100,discarded)==1&&frames.take(130,100,discarded)==2&&discarded==0,"Fresh frames must retain order");
+        frames.push(1,100);frames.push(2,110);require(frames.push(3,120)==1,"Presentation backlog must stay bounded");
+        require(frames.take(125,100,discarded)==2&&frames.take(125,100,discarded)==3,"Presentation overflow must keep the newest pair");
+        frames.push(1,100);frames.push(2,2900);
+        require(frames.take(3000,1000,discarded)==2&&discarded==1&&frames.empty(),"Presentation must discard stale frames before a fresh frame");
         LocalModifiers state;
         auto hostCursor=cursorSize(32,24,8,6,CursorMode::host,3840,2160,1920,1080,48);
         require(hostCursor.width==32 && hostCursor.height==24 && hostCursor.x==8 && hostCursor.y==6,"Host cursor retains native size and hotspot");

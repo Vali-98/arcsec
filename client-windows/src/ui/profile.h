@@ -11,6 +11,7 @@ struct Profile {
     bool paired=false, fullscreen=false;
     int resolution = 0;
     unsigned bitrate = 12;
+    unsigned frameRate = 90;
     bool swap = false;
     unsigned cursorMode = 1;
 };

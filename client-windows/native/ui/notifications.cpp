@@ -77,6 +77,8 @@ void Notifications::update()
         KillTimer(window, 1);
     }
     position();
+    if (!text.empty() && IsWindowVisible(window))
+        InvalidateRect(window, nullptr, FALSE);
 }
 void Notifications::position()
 {
@@ -89,7 +91,9 @@ void Notifications::position()
     SetLayeredWindowAttributes(window, 0, static_cast<BYTE>(255 * opacity), LWA_ALPHA);
     auto active = GetForegroundWindow();
     bool visible =
-        !text.empty() && !IsIconic(owner) && (active == owner || GetWindow(active, GW_OWNER) == owner);
+        !text.empty() && IsWindowVisible(owner) && !IsIconic(owner) &&
+        (active == owner || GetAncestor(active, GA_ROOT) == owner ||
+         GetAncestor(active, GA_ROOTOWNER) == owner);
     if (!visible)
     {
         ShowWindow(window, SW_HIDE);
@@ -111,29 +115,41 @@ void Notifications::position()
         SetWindowRgn(
             window, CreateRoundRectRgn(0, 0, width + 1, height + 1, MulDiv(14, dpi, 96), MulDiv(14, dpi, 96)),
             TRUE);
-    if (target && resized)
-    {
-        target->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
-        target->Resize(D2D1::SizeU(width, height));
-    }
 }
 void Notifications::paint()
 {
     PAINTSTRUCT paint{};
     BeginPaint(window, &paint);
+    try
+    {
+        draw(paint.hdc);
+    }
+    catch (...)
+    {
+        EndPaint(window, &paint);
+        throw;
+    }
+    EndPaint(window, &paint);
+}
+void Notifications::draw(HDC dc)
+{
     RECT area{};
     GetClientRect(window, &area);
+    if (area.right <= 0 || area.bottom <= 0)
+        return;
     float dpi = static_cast<float>(GetDpiForWindow(window));
     if (!target)
     {
-        check(canvas.factory()->CreateHwndRenderTarget(
-                  D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
-                                               D2D1::PixelFormat(DXGI_FORMAT_UNKNOWN, D2D1_ALPHA_MODE_IGNORE),
-                                               dpi, dpi),
-                  D2D1::HwndRenderTargetProperties(window, D2D1::SizeU(area.right, area.bottom)), &target),
+        // Layered popups use GDI redirection. Draw into that DC rather than
+        // presenting an HWND swap surface behind the layered window.
+        auto properties = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), dpi, dpi);
+        check(canvas.factory()->CreateDCRenderTarget(&properties, &target),
               "Cannot draw notification");
         canvas.bind(target.Get());
     }
+    target->SetDpi(dpi, dpi);
+    check(target->BindDC(dc, &area), "Cannot bind notification drawing surface");
     target->BeginDraw();
     canvas.clear(failed ? 0x692f39 : 0x24486a);
     float width = area.right * 96 / dpi;
@@ -143,12 +159,14 @@ void Notifications::paint()
         canvas.box({18, 49, width - 36, 4}, 0x42627f, 2);
         canvas.box({18, 49, (width - 36) * progress, 4}, theme::accent, 2);
     }
-    if (target->EndDraw() == D2DERR_RECREATE_TARGET)
+    auto result = target->EndDraw();
+    if (result == D2DERR_RECREATE_TARGET)
     {
         canvas.bind(nullptr);
         target.Reset();
     }
-    EndPaint(window, &paint);
+    else
+        check(result, "Cannot paint notification");
 }
 LRESULT CALLBACK Notifications::procedure(HWND handle, UINT message, WPARAM w, LPARAM l)
 {
@@ -167,6 +185,11 @@ LRESULT CALLBACK Notifications::procedure(HWND handle, UINT message, WPARAM w, L
                 self->paint();
                 return 0;
             }
+            if (message == WM_PRINTCLIENT)
+            {
+                self->draw(reinterpret_cast<HDC>(w));
+                return 0;
+            }
             if (message == WM_ERASEBKGND)
                 return 1;
             if (message == WM_TIMER)
@@ -179,8 +202,9 @@ LRESULT CALLBACK Notifications::procedure(HWND handle, UINT message, WPARAM w, L
             if (message == WM_MOUSEACTIVATE)
                 return MA_NOACTIVATE;
         }
-        catch (...)
+        catch (const std::exception &failure)
         {
+            log(L"Notification: " + wide(failure.what()));
             ShowWindow(handle, SW_HIDE);
             return 0;
         }

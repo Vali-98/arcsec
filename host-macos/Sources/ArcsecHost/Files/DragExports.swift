@@ -34,7 +34,7 @@ final class DragExports:@unchecked Sendable {
             guard (try source.url.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink) != true else{throw failure("Symbolic links cannot be copied")}
             return source.url
         }
-        return try SharedFolderPath.resolve(relative,root:source.url)
+        return try TransferPath.resolve(relative,root:source.url)
     }
     private func releaseLocked(_ token:String){if let source=sources.removeValue(forKey:token),source.scoped{source.url.stopAccessingSecurityScopedResource()}}
     func release(_ token:String){lock.lock();defer{lock.unlock()};releaseLocked(token)}

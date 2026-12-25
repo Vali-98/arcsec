@@ -20,6 +20,7 @@ void PerformanceView::reset()
     history.clear();
     lastSample = 0;
     uiAt = uiTicks = 0;
+    networkAt = networkReceived = networkSent = 0;
 }
 void PerformanceView::sample(HWND video)
 {
@@ -59,6 +60,24 @@ void PerformanceView::sample(HWND video)
     value.hostCpu = get(L"ArcsecHostCpu") / 10.f;
     value.fps = get(L"ArcsecPerfFps") / 1000.f;
     value.rtt = static_cast<float>(get(L"ArcsecRTT"));
+    value.udp = get(L"ArcsecUDP") != 0;
+    value.receivedBytes = get(L"ArcsecUdpReceived");
+    value.sentBytes = get(L"ArcsecUdpSent");
+    auto networkTime = get(L"ArcsecUdpReportAt");
+    if (networkAt && networkTime > networkAt && value.receivedBytes >= networkReceived &&
+        value.sentBytes >= networkSent)
+    {
+        value.receiveMbps = static_cast<float>(value.receivedBytes - networkReceived) * .008f /
+                            static_cast<float>(networkTime - networkAt);
+        value.sendMbps = static_cast<float>(value.sentBytes - networkSent) * .008f /
+                         static_cast<float>(networkTime - networkAt);
+    }
+    networkAt = networkTime;
+    networkReceived = value.receivedBytes;
+    networkSent = value.sentBytes;
+    value.retransmits = get(L"ArcsecUdpRetransmits");
+    value.expired = get(L"ArcsecUdpExpired");
+    value.pending = get(L"ArcsecUdpPending");
     value.hostSkipped = static_cast<unsigned>(get(L"ArcsecHostSkipped"));
     value.clientSkipped = static_cast<unsigned>(get(L"ArcsecClientSkipped"));
     value.host = get(L"ArcsecHostTiming") != 0;
@@ -85,6 +104,9 @@ void PerformanceView::fixture()
         value.uiCpu = 1 + std::sin(i * .13f) * .2f;
         value.hostCpu = 12 + std::cos(i * .17f) * 3;
         value.fps = 59.8f;
+        value.udp = true;
+        value.receiveMbps = 12 + std::sin(i * .13f);
+        value.sendMbps = .06f;
         value.rtt = 8;
         history.push_back(value);
     }
@@ -99,7 +121,9 @@ void PerformanceView::graph(Canvas &c, Rect r, std::wstring_view title, const st
             return sample.median[index];
         if (group == 1)
             return index == 0 ? sample.hostCpu : index == 1 ? sample.clientCpu : sample.uiCpu;
-        return index == 0 ? sample.fps : sample.rtt;
+        if (group == 2)
+            return index == 0 ? sample.fps : sample.rtt;
+        return index == 0 ? sample.receiveMbps : sample.sendMbps;
     };
     auto valid = [&](const Sample &sample, size_t index) {
         return (group == 1 ? index != 0 || (sample.host && sample.fresh)
@@ -173,7 +197,13 @@ void PerformanceView::draw(Canvas &c, Rect bounds, bool connected)
     y += 202;
     graph(c, {x, y, half, 186}, L"CPU · % of one logical core",
           {{L"Mac host", 0xc7a3ff, 0}, {L"Stream worker", 0x8dd3b0, 1}, {L"Windows UI", 0xe2bc7b, 2}}, 1, 25);
-    graph(c, {x + half + gap, y, half, 186}, L"Presented frames / second", {{L"FPS", 0x8ec5ff, 0}}, 2, 60);
+    bool udp = !history.empty() && history.back().udp;
+    if (udp)
+        graph(c, {x + half + gap, y, half, 186}, L"UDP · Mbps",
+              {{L"Receive", 0x8ec5ff, 0}, {L"Send", 0xe2bc7b, 1}}, 3, 15);
+    else
+        graph(c, {x + half + gap, y, half, 186}, L"Presented frames / second", {{L"FPS", 0x8ec5ff, 0}}, 2,
+              90);
     y += 202;
     if (!history.empty())
     {
@@ -181,7 +211,7 @@ void PerformanceView::draw(Canvas &c, Rect bounds, bool connected)
         constexpr const wchar_t *names[] = {L"Capture age",        L"Encode",
                                             L"Packetize",          L"Decoder output",
                                             L"Presentation queue", L"Render / Present call",
-                                            L"Packet body read"};
+                                            L"Read / reassembly"};
         c.text(L"Stage", {x, y, half, 22}, 12, theme::muted);
         c.text(L"p50 / p95 · ms", {x + half, y, half, 22}, 12, theme::muted);
         y += 25;
@@ -194,10 +224,23 @@ void PerformanceView::draw(Canvas &c, Rect bounds, bool connected)
             y += 23;
         }
     }
+    if (udp)
+    {
+        const auto &last = history.back();
+        c.text(L"UDP retransmissions " + std::to_wstring(last.retransmits) + L"    Expired media " +
+                   std::to_wstring(last.expired) + L"    Queued " + std::to_wstring(last.pending / 1024) +
+                   L" KB",
+               {x, y + 5, w, 25}, 11, theme::muted);
+        y += 28;
+        c.text(L"Received " + number(static_cast<float>(last.receivedBytes) / 1'000'000) + L" MB    Sent " +
+                   number(static_cast<float>(last.sentBytes) / 1'000'000) + L" MB",
+               {x, y + 5, w, 25}, 11, theme::muted);
+        y += 28;
+    }
     c.text(
         L"Decoder/output and submission are API timings. GPU execution and display scanout are not measured.",
         {x, y + 7, w, 30}, 11, theme::muted);
-    c.text(L"Packet read is not one-way network latency. RTT includes the host-to-client stream path.",
+    c.text(L"Read/reassembly is not one-way latency. UDP RTT is measured from acknowledged packets.",
            {x, y + 33, w, 30}, 11, theme::muted);
 }
 } // namespace arcsec

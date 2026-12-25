@@ -54,9 +54,19 @@ if /usr/sbin/lsof -nP -a -c ArcsecHost -iTCP -sTCP:ESTABLISHED >/dev/null 2>&1; 
     exit 0
 fi
 
+was_running=false
+was_hosting=false
+if /usr/bin/pgrep -x ArcsecHost >/dev/null;then was_running=true;fi
+if /usr/sbin/lsof -nP -a -c ArcsecHost -iTCP -sTCP:LISTEN >/dev/null 2>&1;then was_hosting=true;fi
 /usr/bin/pkill -x ArcsecHost || true
 for attempt in {1..50};do if ! /usr/bin/pgrep -x ArcsecHost >/dev/null;then break;fi;/bin/sleep 0.1;done
 if /usr/bin/pgrep -x ArcsecHost >/dev/null;then echo "ArcsecHost did not finish graceful shutdown" >&2;exit 1;fi
 if [[ -d "$installed" ]]; then /bin/mv "$installed" "$stage/previous.app"; fi
 /bin/mv "$app" "$installed"
 echo "Installed $installed signed with $identity_name ($identity)"
+if "$was_running";then
+    launch_mode=--no-auto-host
+    if "$was_hosting";then launch_mode=--host;fi
+    /usr/bin/open -g "$installed" --stdout "$root/logs/host.log" --stderr "$root/logs/host-error.log" --args --background "$launch_mode"
+    echo "Restored the running host after installation"
+fi

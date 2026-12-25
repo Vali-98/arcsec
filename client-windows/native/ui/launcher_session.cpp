@@ -2,6 +2,8 @@
 #include "launcher.h"
 #include "launcher_actions.h"
 #include "platform/text.h"
+#include "platform/monitor.h"
+#include "session/frame_rate.h"
 #include "panel_window.h"
 #include <algorithm>
 #include <chrono>
@@ -108,6 +110,7 @@ void Launcher::connect()
             break;
         }
         args.insert(args.end(), {L"--width", std::to_wstring(vw), L"--height", std::to_wstring(vh)});
+        args.insert(args.end(),{L"--fps",std::to_wstring(frameRateForMonitor(settings.stream.frameRate,monitorRefreshRate(window)))});
 #ifdef ARCSEC_DEVELOPMENT_UI
         args.push_back(L"--performance");
 #endif
@@ -216,9 +219,20 @@ void Launcher::handleEvent(Event value)
         suspendInput(menu);
         return;
     }
-    if (value.kind >= Event::filesLoaded)
+    if (value.kind == Event::paired || value.kind == Event::pairFailed)
     {
-        handleFileEvent(std::move(value));
+        pairingBusy = false;
+        if (value.kind == Event::paired)
+        {
+            settings = Settings::load();
+            pairing = false;
+            pairPin.clear();
+            errorMessage.clear();
+            probe();
+        }
+        else
+            error(L"Pairing failed", wide(value.text));
+        layout();
         return;
     }
     if (value.kind == Event::probe)
@@ -235,10 +249,10 @@ void Launcher::handleEvent(Event value)
     }
     if (value.kind == Event::exit)
     {
-        fileThread.request_stop();
-        if (fileThread.joinable())
-            fileThread.join();
-        fileBusy = false;
+        pairThread.request_stop();
+        if (pairThread.joinable())
+            pairThread.join();
+        pairingBusy = false;
         if (value.code && !closing && !pairing && !disconnectRequested && errorMessage.empty())
             error(L"Connection ended", L"Check that the Mac host is available.");
         connected = connecting = false;
@@ -276,17 +290,15 @@ void Launcher::handleEvent(Event value)
                                    return directTransfers && directTransfers->packet(packet);
                                }});
         auto owner =
-            streamView->create(video, settings.buttonX, settings.buttonY, settings.stream.fullscreen);
+            streamView->create(video, settings.buttonX, settings.buttonY, settings.stream.fullscreen,
+                               true, window);
         notifications = std::make_unique<Notifications>(owner);
         latency = std::make_unique<LatencyBadge>(owner, video);
         ShowWindow(window, SW_HIDE);
         SetWindowLongPtrW(window, GWL_STYLE, WS_POPUP | WS_CLIPCHILDREN);
         SetWindowLongPtrW(window, GWL_EXSTYLE, WS_EX_TOOLWINDOW);
         SetWindowLongPtrW(window, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
-        folderPath.clear();
-        fileEntries.clear();
         initializeIntegrations();
-        refreshFiles();
         layout();
         focusVideo();
     }

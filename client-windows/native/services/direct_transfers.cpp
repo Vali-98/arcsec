@@ -287,7 +287,7 @@ void DirectTransfers::copy(const Copy &request, std::stop_token stop)
         if (item.directory)
         {
             if (!suffix.empty())
-                Files::createFolder(destination, stop, L"drop-mkdir");
+                Files::createFolder(destination, stop);
             continue;
         }
         if (std::filesystem::file_size(item.source) != item.size)

@@ -29,17 +29,20 @@ static void check(HRESULT hr, const char* operation) {
 }
 struct Renderer::Impl {
     HWND window;
+    std::mutex gpuAccess;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGISwapChain> swap;
+    ComPtr<ID3D11Texture2D> offscreenBack;
     HANDLE frameReady = nullptr;
     bool slotAvailable = false;
+    bool offscreen=false;
     ComPtr<ID3D11VideoDevice> video;
     ComPtr<ID3D11VideoContext> videoContext;
     ComPtr<ID3D11VideoProcessorEnumerator> enumerator;
     ComPtr<ID3D11VideoProcessor> processor;
     UINT outWidth = 0, outHeight = 0;
-    explicit Impl(HWND hwnd) : window(hwnd) {
+    explicit Impl(HWND hwnd,bool hidden) : window(hwnd),offscreen(hidden) {
         DXGI_SWAP_CHAIN_DESC desc{};
         desc.BufferDesc.Width = 1920; desc.BufferDesc.Height = 1080;
         desc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -48,13 +51,16 @@ struct Renderer::Impl {
         desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         D3D_FEATURE_LEVEL level;
-        check(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+        if(offscreen)check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,
+            D3D11_CREATE_DEVICE_VIDEO_SUPPORT|D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&device,&level,&context),"Off-screen D3D11 device");
+        else check(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
             D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             nullptr, 0, D3D11_SDK_VERSION, &desc, &swap, &device, &level, &context), "D3D11 device");
         ComPtr<ID3D10Multithread> multithread;
         check(context.As(&multithread), "D3D multithread");
         multithread->SetMultithreadProtected(TRUE);
         check(device.As(&video), "Video device");
+        if(!offscreen){
         ComPtr<IDXGIDevice1> dxgi;
         if (SUCCEEDED(device.As(&dxgi))) check(dxgi->SetMaximumFrameLatency(1), "Set presentation queue depth");
         ComPtr<IDXGISwapChain2> swap2;
@@ -62,19 +68,29 @@ struct Renderer::Impl {
         check(swap2->SetMaximumFrameLatency(1),"Set swap chain latency");
         frameReady=swap2->GetFrameLatencyWaitableObject();
         if(!frameReady)throw std::runtime_error("Presentation readiness is unavailable");
+        }
         check(context.As(&videoContext), "Video context");
         clearToBlack(true);
     }
+    void resizeOffscreen(UINT width,UINT height){
+        D3D11_TEXTURE2D_DESC desc{};desc.Width=width;desc.Height=height;
+        desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_DEFAULT;desc.BindFlags=D3D11_BIND_RENDER_TARGET;
+        offscreenBack.Reset();check(device->CreateTexture2D(&desc,nullptr,&offscreenBack),"Off-screen render target");
+    }
+    ComPtr<ID3D11Texture2D> backBuffer(){
+        if(offscreen){if(!offscreenBack)resizeOffscreen(1920,1080);return offscreenBack;}
+        ComPtr<ID3D11Texture2D> back;check(swap->GetBuffer(0,IID_PPV_ARGS(&back)),"backbuffer");return back;
+    }
     void clearBackBuffer() {
-        ComPtr<ID3D11Texture2D> back;
-        check(swap->GetBuffer(0,IID_PPV_ARGS(&back)),"black backbuffer");
+        auto back=backBuffer();
         ComPtr<ID3D11RenderTargetView> target;
         check(device->CreateRenderTargetView(back.Get(),nullptr,&target),"black render target");
         const float black[4]={0,0,0,1};context->ClearRenderTargetView(target.Get(),black);
     }
     void clearToBlack(bool present) {
         clearBackBuffer();
-        if(present)check(swap->Present(0,0),"present black");
+        if(present&&!offscreen)check(swap->Present(0,0),"present black");
     }
     ~Impl() {
         // Teardown cannot throw, including when its child HWND has just closed.
@@ -109,7 +125,8 @@ struct Renderer::Impl {
         UINT w = static_cast<UINT>(rect.right), h = static_cast<UINT>(rect.bottom);
         if (!w || !h || IsIconic(window)) return false;
         if (w != outWidth || h != outHeight) {
-            check(swap->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT), "resize swapchain");
+            if(offscreen)resizeOffscreen(w,h);
+            else check(swap->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT), "resize swapchain");
             outWidth = w; outHeight = h; processor.Reset(); enumerator.Reset();
         }
         if (!processor) {
@@ -128,7 +145,7 @@ struct Renderer::Impl {
             outputColor.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255;
             videoContext->VideoProcessorSetOutputColorSpace(processor.Get(), &outputColor);
         }
-        ComPtr<ID3D11Texture2D> back; check(swap->GetBuffer(0, IID_PPV_ARGS(&back)), "backbuffer");
+        auto back=backBuffer();
         clearBackBuffer();
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC in{};
         in.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; in.Texture2D.ArraySlice = slice;
@@ -151,20 +168,22 @@ struct Renderer::Impl {
         D3D11_VIDEO_PROCESSOR_STREAM stream{}; stream.Enable = TRUE; stream.pInputSurface = input.Get();
         check(videoContext->VideoProcessorBlt(processor.Get(), output.Get(), 0, 1, &stream), "GPU video conversion");
         if (!snapshot.empty()) save(back.Get(), snapshot);
-        check(swap->Present(0, 0), "present");
+        if(offscreen)context->Flush();else check(swap->Present(0, 0), "present");
         slotAvailable = false;
         return true;
     }
 };
-Renderer::Renderer(HWND window) : impl(std::make_unique<Impl>(window)) {}
+Renderer::Renderer(HWND window,bool offscreen) : impl(std::make_unique<Impl>(window,offscreen)) {}
 Renderer::~Renderer() = default;
 ID3D11Device* Renderer::device() const { return impl->device.Get(); }
-void Renderer::resetFormat() { impl->processor.Reset(); impl->enumerator.Reset(); }
+std::mutex& Renderer::gpuMutex(){return impl->gpuAccess;}
+void Renderer::resetFormat() { std::lock_guard lock(impl->gpuAccess);impl->processor.Reset(); impl->enumerator.Reset(); }
 bool Renderer::waitForFrame(DWORD timeout) {
+    if(impl->offscreen)return true;
     if(impl->slotAvailable)return true;
     auto result=WaitForSingleObject(impl->frameReady,timeout);
     if(result==WAIT_FAILED)throw std::runtime_error("Presentation wait failed");
     if(result==WAIT_OBJECT_0)impl->slotAvailable=true;
     return result==WAIT_OBJECT_0;
 }
-bool Renderer::render(IMFSample* sample, unsigned width, unsigned height, const std::string& snapshot) { return impl->render(sample, width, height, snapshot); }
+bool Renderer::render(IMFSample* sample, unsigned width, unsigned height, const std::string& snapshot) { std::lock_guard lock(impl->gpuAccess);return impl->render(sample, width, height, snapshot); }

@@ -35,6 +35,7 @@ enum Field
     portField,
     resolutionField,
     bitrateField,
+    fpsField,
     pairField
 };
 constexpr float rail = 76, margin = 34;

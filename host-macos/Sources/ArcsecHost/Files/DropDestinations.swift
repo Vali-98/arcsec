@@ -25,7 +25,7 @@ final class DropDestinations:@unchecked Sendable {
         let relative=parts.dropFirst().joined(separator:"/")
         guard destination.directory || relative.isEmpty else{throw failure("Invalid drop path")}
         if !destination.directory{return destination.staging}
-        return try SharedFolderPath.resolve(relative,root:destination.staging)
+        return try TransferPath.resolve(relative,root:destination.staging)
     }
     func finish(_ token:String)throws {
         lock.lock()

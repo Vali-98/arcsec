@@ -24,12 +24,14 @@ int runUtility(Options options) {
     }
     if(options.operation!=Operation::headless) { std::puts("Host available"); return 0; }
     unsigned frames=0,audioBlocks=0,cursors=0; std::vector<DWORD> pings,inputDelays;
+    std::vector<unsigned> hostEncode;unsigned hostSkipped=0;
+    auto receiveReport=std::chrono::steady_clock::now();unsigned reportFrames=0;
     auto started=std::chrono::steady_clock::now();
     InputSender sender(channel,[&]{channel.shutdown();});
-    sender.post({InputKind::configure,options.width,options.height,options.bitrate,(options.width?1u:0u)|(options.player.performance&&channel.performanceSupported()?2u:0u)});
+    sender.post({InputKind::configure,options.width,options.height,options.bitrate,(options.width?1u:0u)|(options.player.performance&&channel.performanceSupported()?2u:0u)|(channel.isUDP()?4u:0u)|(options.noAudio?8u:0u)|(options.player.frameRate<<8)});
     std::vector<unsigned char> packet;
     while(channel.receiveVideo(packet)) {
-        HostFrameTiming timing;if(readFrameTiming(packet,timing))continue;
+        HostFrameTiming timing;if(readFrameTiming(packet,timing)){hostEncode.push_back(timing.encode);hostSkipped=timing.skipped;continue;}
         unsigned rate=0,audioFrames=0;
         unsigned cw=0,ch=0,cx=0,cy=0;
         if(cursorPacket(packet,cw,ch,cx,cy)){++cursors;}
@@ -44,10 +46,21 @@ int runUtility(Options options) {
             else { std::printf("%s\n",status.message.c_str()); fflush(stdout); }
         } else ++frames;
         }
+        if(options.player.performance&&std::chrono::steady_clock::now()-receiveReport>=std::chrono::seconds(1)){
+            auto now=std::chrono::steady_clock::now();double interval=std::chrono::duration<double>(now-receiveReport).count();
+            std::printf("RECEIVE fps=%.1f\n",(frames-reportFrames)/interval);std::fflush(stdout);receiveReport=now;reportFrames=frames;
+        }
         if(std::chrono::steady_clock::now()-started>=std::chrono::seconds(options.seconds?options.seconds:5))break;
     }
     std::sort(pings.begin(),pings.end());
     std::sort(inputDelays.begin(),inputDelays.end());
+    auto duration=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+    if(!hostEncode.empty())std::printf("Host encode p50 %.2f ms, p95 %.2f ms; skipped captures %u\n",timingPercentile(hostEncode,50)/1000.0,timingPercentile(hostEncode,95)/1000.0,hostSkipped);
+    if(channel.isUDP()){
+        auto stats=channel.datagramStatistics();
+        std::printf("UDP: %.1f frames/s; %.2f Mbps received; RTT %.2f ms; retransmits %llu; expired %llu; queued %zu bytes\n",
+            frames/duration,stats.receivedBytes*8.0/duration/1'000'000,stats.rttUs/1000.0,static_cast<unsigned long long>(stats.retransmitted),static_cast<unsigned long long>(stats.expired),stats.pendingBytes);
+    }
     std::printf("Frames received: %u; audio blocks: %u; Mac cursor updates: %u; median network RTT: %.2f ms; median input queue: %lu us\n",frames,audioBlocks,cursors,pings.empty()?0.0:pings[pings.size()/2]/1000.0,inputDelays.empty()?0:inputDelays[inputDelays.size()/2]);
     return frames?0:1;
 }

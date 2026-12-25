@@ -22,10 +22,11 @@ class Notifications
   private:
     static LRESULT CALLBACK procedure(HWND, UINT, WPARAM, LPARAM);
     void paint();
+    void draw(HDC dc);
     void position();
     HWND owner = nullptr, window = nullptr;
     Canvas canvas;
-    ComPtr<ID2D1HwndRenderTarget> target;
+    ComPtr<ID2D1DCRenderTarget> target;
     std::wstring text;
     ULONGLONG until = 0, started = 0;
     bool failed = false, copying = false;

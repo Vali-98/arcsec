@@ -27,6 +27,9 @@ int main() {
         require(unprotectDeviceToken(std::wstring(value.begin(),value.end()))==token,"Env credential is not valid DPAPI ciphertext");
         saveProfile(profile,settings);
         require(loadProfile(settings).token==token,"Env save/load changed credential");
+        for(auto fps:{60u,90u,120u,240u,165u,144u,360u}){profile.frameRate=fps;saveProfile(profile,settings);require(loadProfile(settings).frameRate==fps,"Frame-rate selection did not survive save/load");}
+        WritePrivateProfileStringW(L"stream",L"fps",L"1001",settings.c_str());
+        require(loadProfile(settings).frameRate==90,"Invalid stored frame rate must use the default");
         stored=readSecretsEnv(env); // DPAPI deliberately produces fresh ciphertext on save.
         bool rejected=false;
         try { writeSecretsEnv(env,{{"BAD","line\nbreak"}}); } catch(...) { rejected=true; }

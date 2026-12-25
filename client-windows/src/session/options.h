@@ -10,7 +10,7 @@ struct Options {
     int windowX=CW_USEDEFAULT,windowY=CW_USEDEFAULT;
     bool swapCommandControl=false,fullscreen=false;
     uintptr_t parentWindow=0;
-    bool hidden=false,noAudio=false;
+    bool hidden=false,noAudio=false,benchmark=false;
     CursorMode cursorMode=CursorMode::client;
     PlayerOptions player;
     std::string recording;

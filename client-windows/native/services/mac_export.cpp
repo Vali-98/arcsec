@@ -38,12 +38,7 @@ MacExport::MacExport(HWND surface, std::wstring offer, Events callbacks)
             wake.wait_for(lock, stop, std::chrono::milliseconds(8), [] { return false; });
         }
     });
-    worker = std::jthread([this, offer = std::move(offer)](std::stop_token stop) { run(offer, {}, stop); });
-}
-MacExport::MacExport(HWND surface, std::vector<FileEntry> roots, Events callbacks)
-    : video(surface), events(std::move(callbacks))
-{
-    worker = std::jthread([this, roots = std::move(roots)](std::stop_token stop) { run({}, roots, stop); });
+    worker = std::jthread([this, offer = std::move(offer)](std::stop_token stop) { run(offer, stop); });
 }
 MacExport::~MacExport()
 {
@@ -119,30 +114,27 @@ void MacExport::line(std::string text)
             events.error(L"Invalid drag worker response");
     }
 }
-void MacExport::run(std::wstring offer, std::vector<FileEntry> roots, std::stop_token stop)
+void MacExport::run(std::wstring offer, std::stop_token stop)
 {
     try
     {
         Apartment apartment;
-        bool desktop = !offer.empty();
-        if (desktop)
+        std::vector<FileEntry> roots;
+        if (!validCapability(offer))
+            throw std::runtime_error("Invalid dragged item offer");
+        auto response =
+            Files::command(fileRequest(L"desktop-export-offer").set(L"offer", Json::string(offer)), stop);
+        for (const auto &item : response.at(L"entries").items())
         {
-            if (!validCapability(offer))
-                throw std::runtime_error("Invalid dragged item offer");
-            auto response =
-                Files::command(fileRequest(L"desktop-export-offer").set(L"offer", Json::string(offer)), stop);
-            for (const auto &item : response.at(L"entries").items())
-            {
-                auto path = item.at(L"path").text();
-                if (!validCapability(path))
-                    throw std::runtime_error("Invalid dragged item");
-                tokens.push_back(path);
-                auto size = item.at(L"size").number();
-                if (size < 0 || size > 2ull * 1024 * 1024 * 1024)
-                    throw std::runtime_error("Invalid dragged file size");
-                roots.push_back({item.at(L"name").text(), path, item.at(L"directory").boolean(), true,
-                                 static_cast<uint64_t>(size)});
-            }
+            auto path = item.at(L"path").text();
+            if (!validCapability(path))
+                throw std::runtime_error("Invalid dragged item");
+            tokens.push_back(path);
+            auto size = item.at(L"size").number();
+            if (size < 0 || size > 2ull * 1024 * 1024 * 1024)
+                throw std::runtime_error("Invalid dragged file size");
+            roots.push_back({item.at(L"name").text(), path, item.at(L"directory").boolean(),
+                             static_cast<uint64_t>(size)});
         }
         if (roots.empty() || roots.size() > 256)
             throw std::runtime_error("Choose fewer items to drag");
@@ -153,7 +145,6 @@ void MacExport::run(std::wstring offer, std::vector<FileEntry> roots, std::stop_
                                .set(L"name", Json::string(entry.name))
                                .set(L"path", Json::string(entry.path))
                                .set(L"directory", Json::boolean(entry.directory))
-                               .set(L"exported", Json::boolean(entry.exported))
                                .set(L"size", Json::number(static_cast<double>(entry.size))));
         if (stop.stop_requested())
             throw std::runtime_error("Copy canceled");
@@ -179,7 +170,7 @@ void MacExport::run(std::wstring offer, std::vector<FileEntry> roots, std::stop_
                                 point.y < area.bottom + dragBottomPadding(video);
             bool inside = !outsideDragBoundary(area, point, dragBottomPadding(video)) &&
                           (bottomBuffer || hit == video || IsChild(video, hit));
-            if (prepared && (!desktop || handedOff || !inside))
+            if (prepared && (handedOff || !inside))
             {
                 log(L"File export: handing off to Windows");
                 DWORD_PTR ignored = 0;

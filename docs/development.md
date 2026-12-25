@@ -23,18 +23,28 @@ assets/arcsec.svg by a C++ build tool using Windows graphics APIs.
 Builds do not run tests automatically. Checks cover keyboard mapping, cursor
 geometry, credential storage, framed file transfers, OLE metadata, window
 lifecycle, toast transitions, drag boundaries, and audio-device notifications.
-They do not move the pointer, capture keyboard shortcuts, or play audio.
-`ArcsecClient.exe --check-files` checks the paired host's file channel without
-starting a stream. Real shell drops, Alt+Tab, and physical output-device changes
+UDP checks cover packet validation, loss/reordering, recovery deadlines, bounded
+queues, bitrate feedback, clock wrap, and loopback sockets. They do not move the
+pointer, capture keyboard shortcuts, or play audio.
+Real shell drops, Alt+Tab, and physical output-device changes
 remain manual interoperability checks. Interactive input tests require explicit
 authorization. The Mac's Tools/InputResetTests.swift uses a fake event sink.
 
 `make` builds the client with a Development sidebar page. While connected, it
-graphs the last 60 seconds of host/client timings, process CPU, and presented FPS.
+graphs the last 60 seconds of host/client timings, process CPU, and UDP throughput.
+It also shows presented FPS, RTT, retransmissions, expired messages, and queue size.
 The timing table shows p50/p95 over the latest 240 presented frames. CPU is measured
 against one logical core, so values can exceed 100%. Decoder output and presentation
 submission timings do not measure GPU completion or display scanout; packet-body
-read time is not one-way network latency. Host timings require the updated host.
+read/reassembly time is not one-way network latency. Host timings require the updated host.
+Logs record NETWORK counters and PIPELINE p50/p95 timings alongside PERFORMANCE summaries.
+`build/client/ArcsecClient.exe --benchmark --seconds 60 --fps 60` runs the real
+decoder and renderer in a hidden window, without installing input hooks or playing
+audio on Windows. It still captures host audio unless `--no-audio` is supplied.
+TRAFFIC counters split first-copy channel payload, data headers, control bytes,
+and duplicate payload. Host logs separately report retransmitted datagram bytes.
+The off-screen path uses a dedicated GPU render target. Its timings exclude
+visible composition, GPU completion, and physical display scanout.
 `make dist` omits this page and does not request per-frame timing metadata.
 
 The remaining PowerShell and Mac shell helpers support development SSH deployment,

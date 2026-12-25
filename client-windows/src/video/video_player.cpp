@@ -43,7 +43,7 @@ struct VideoPlayer::Impl {
     unsigned frames = 0;
     std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
 public:
-    explicit Impl(HWND hwnd, PlayerOptions config, std::atomic<bool>& stop, std::atomic<unsigned>& count) : window(hwnd), renderer(hwnd), options(std::move(config)), stopping(stop), presentedFrames(count) {
+    explicit Impl(HWND hwnd, PlayerOptions config, std::atomic<bool>& stop, std::atomic<unsigned>& count) : window(hwnd), renderer(hwnd,config.offscreen), options(std::move(config)), stopping(stop), presentedFrames(count) {
         UINT token;
         check(MFCreateDXGIDeviceManager(&token, &manager), "DXGI manager");
         check(manager->ResetDevice(renderer.device(), token), "DXGI reset");
@@ -51,6 +51,10 @@ public:
         ComPtr<IMFAttributes> attributes;
         check(decoder->GetAttributes(&attributes), "decoder attributes");
         attributes->SetUINT32(MF_LOW_LATENCY, TRUE);
+        // The presenter can retain a current image and two pending images.
+        // Reserve output surfaces independently of the decoder's reference DPB.
+        check(attributes->SetUINT32(MF_SA_MINIMUM_OUTPUT_SAMPLE_COUNT,8),"decoder output surface count");
+        check(attributes->SetUINT32(MF_SA_MINIMUM_OUTPUT_SAMPLE_COUNT_PROGRESSIVE,8),"decoder progressive surface count");
         check(decoder->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, reinterpret_cast<ULONG_PTR>(manager.Get())), "decoder D3D manager");
         ComPtr<ICodecAPI> codec;
         if (SUCCEEDED(decoder.As(&codec))) {
@@ -62,7 +66,7 @@ public:
         input->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
         input->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
         MFSetAttributeSize(input.Get(), MF_MT_FRAME_SIZE, width, height);
-        MFSetAttributeRatio(input.Get(), MF_MT_FRAME_RATE, 60, 1);
+        MFSetAttributeRatio(input.Get(), MF_MT_FRAME_RATE, options.frameRate, 1);
         input->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         check(decoder->SetInputType(0, input.Get(), 0), "set H264 input");
         setOutput();
@@ -72,6 +76,7 @@ public:
         presenter=std::make_unique<FramePresenter>(renderer,window,options,stopping,presentedFrames);
     }
     void setOutput() {
+        std::lock_guard lock(renderer.gpuMutex());
         for (DWORD i = 0;; ++i) {
             ComPtr<IMFMediaType> type;
             check(decoder->GetOutputAvailableType(0, i, &type), "enumerate output");
@@ -91,7 +96,9 @@ public:
             }
         }
     }
+    uint64_t outputCount=0,keyCount=0,lastReport=0;
     void push(const std::vector<BYTE>& bytes, FrameTiming timing) {
+        if(options.offscreen)for(size_t i=0;i+4<bytes.size();++i)if(bytes[i]==0&&bytes[i+1]==0&&bytes[i+2]==0&&bytes[i+3]==1&&(bytes[i+4]&31)==5){++keyCount;break;}
         if(options.performance)timing.inputAt=performanceNow();
         ComPtr<IMFSample> sample; ComPtr<IMFMediaBuffer> buffer;
         check(MFCreateSample(&sample), "create input sample");
@@ -99,13 +106,19 @@ public:
         BYTE* data; check(buffer->Lock(&data, nullptr, nullptr), "input lock");
         memcpy(data, bytes.data(), bytes.size()); buffer->Unlock();
         buffer->SetCurrentLength(static_cast<DWORD>(bytes.size())); sample->AddBuffer(buffer.Get());
-        auto timestamp=inputCount++ * 10'000'000 / 60;
-        sample->SetSampleTime(timestamp); sample->SetSampleDuration(10'000'000 / 60);
-        HRESULT hr = decoder->ProcessInput(0, sample.Get(), 0);
-        if (hr == MF_E_NOTACCEPTING) { drain(); hr = decoder->ProcessInput(0, sample.Get(), 0); }
+        auto timestamp=inputCount++ * 10'000'000 / options.frameRate;
+        sample->SetSampleTime(timestamp); sample->SetSampleDuration(10'000'000 / options.frameRate);
+        auto inputStarted=options.performance?performanceNow():0;
+        HRESULT hr;
+        {std::lock_guard lock(renderer.gpuMutex());hr=decoder->ProcessInput(0,sample.Get(),0);}
+        if(options.offscreen&&performanceNow()-inputStarted>20'000)std::printf("DECODE_CALL input_us=%llu\n",performanceNow()-inputStarted);
+        if (hr == MF_E_NOTACCEPTING) { drain();std::lock_guard lock(renderer.gpuMutex());hr = decoder->ProcessInput(0, sample.Get(), 0); }
         check(hr, "decode input");
         if(options.performance){if(timings.size()==128)timings.pop_front();timings.emplace_back(timestamp,timing);}
         drain();
+        if(options.offscreen&&GetTickCount64()-lastReport>=1000){
+            lastReport=GetTickCount64();std::printf("DECODER inputs=%llu outputs=%llu idrs=%llu at_ms=%llu\n",inputCount,outputCount,keyCount,lastReport);std::fflush(stdout);
+        }
     }
     void drain() {
         for (;;) {
@@ -119,7 +132,10 @@ public:
             }
             MFT_OUTPUT_DATA_BUFFER output{}; output.pSample = allocated.Get();
             DWORD status = 0;
-            HRESULT hr = decoder->ProcessOutput(0, 1, &output, &status);
+            auto outputStarted=options.performance?performanceNow():0;
+            HRESULT hr;
+            {std::lock_guard lock(renderer.gpuMutex());hr=decoder->ProcessOutput(0,1,&output,&status);}
+            if(options.offscreen&&performanceNow()-outputStarted>20'000)std::printf("DECODE_CALL output_us=%llu\n",performanceNow()-outputStarted);
             if (output.pEvents) output.pEvents->Release();
             ComPtr<IMFSample> supplied;
             if (!allocated && output.pSample) supplied.Attach(output.pSample);
@@ -127,7 +143,9 @@ public:
             if (hr == MF_E_TRANSFORM_STREAM_CHANGE) { setOutput(); continue; }
             check(hr, "decode output");
             if (output.pSample) {
+                ++outputCount;
                 FrameTiming timing;
+                timing.outputAt=performanceNow();
                 if(options.performance){
                     LONGLONG timestamp=0;
                     if(SUCCEEDED(output.pSample->GetSampleTime(&timestamp))){

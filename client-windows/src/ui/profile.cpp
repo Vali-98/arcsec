@@ -1,4 +1,5 @@
 #include "profile.h"
+#include "../session/frame_rate.h"
 #include <algorithm>
 #include <cwctype>
 #include "../security/secrets_env.h"
@@ -35,6 +36,8 @@ Profile loadProfile(const std::filesystem::path& requested) {
     if(!protectedToken.empty() && profile.fingerprint.size()==64)try { profile.token=unprotectDeviceToken(protectedToken); profile.paired=true; }catch(...){}
     profile.resolution=std::clamp(int(GetPrivateProfileIntW(L"stream",L"resolution",0,file.c_str())),0,5);
     profile.bitrate=std::clamp(GetPrivateProfileIntW(L"stream",L"bitrate",12,file.c_str()),2u,100u);
+    profile.frameRate=GetPrivateProfileIntW(L"stream",L"fps",90,file.c_str());
+    if(!validFrameRate(profile.frameRate))profile.frameRate=90;
     profile.swap=GetPrivateProfileIntW(L"input",L"swap",0,file.c_str()) != 0;
     profile.cursorMode=std::clamp(GetPrivateProfileIntW(L"input",L"cursor",1,file.c_str()),0u,2u);
     profile.fullscreen=GetPrivateProfileIntW(L"stream",L"fullscreen",0,file.c_str())!=0;
@@ -55,6 +58,7 @@ void saveProfile(const Profile& profile,const std::filesystem::path& requested) 
     if(!WritePrivateProfileStringW(L"connection",L"credential",nullptr,file.c_str()))throw std::runtime_error("Cannot remove legacy credential from settings");
     WritePrivateProfileStringW(L"stream",L"resolution",std::to_wstring(profile.resolution).c_str(),file.c_str());
     WritePrivateProfileStringW(L"stream",L"bitrate",std::to_wstring(profile.bitrate).c_str(),file.c_str());
+    WritePrivateProfileStringW(L"stream",L"fps",std::to_wstring(profile.frameRate).c_str(),file.c_str());
     WritePrivateProfileStringW(L"input",L"swap",profile.swap?L"1":L"0",file.c_str());
     WritePrivateProfileStringW(L"input",L"cursor",std::to_wstring(profile.cursorMode).c_str(),file.c_str());
     WritePrivateProfileStringW(L"stream",L"fullscreen",profile.fullscreen?L"1":L"0",file.c_str());

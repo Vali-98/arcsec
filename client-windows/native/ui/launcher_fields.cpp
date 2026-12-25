@@ -2,6 +2,8 @@
 #include "launcher.h"
 #include "launcher_actions.h"
 #include "platform/text.h"
+#include "platform/monitor.h"
+#include "session/frame_rate.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -16,9 +18,9 @@ using namespace launcher_detail;
 void Launcher::createFields()
 {
     updateFieldFont();
-    for (int id : {nameField, hostField, portField, resolutionField, bitrateField, pairField})
+    for (int id : {nameField, hostField, portField, resolutionField, bitrateField, fpsField, pairField})
     {
-        bool combo = id == resolutionField || id == bitrateField;
+        bool combo = id == resolutionField || id == bitrateField || id == fpsField;
         auto field =
             CreateWindowExW(0, combo ? WC_COMBOBOXW : WC_EDITW, L"",
                             WS_CHILD | WS_TABSTOP |
@@ -61,7 +63,31 @@ void Launcher::createFields()
             SendMessageW(field, CB_SETCURSEL, found - values.begin(), 0);
         }
     }
+    refreshFrameRates(true);
     layout();
+}
+void Launcher::refreshFrameRates(bool force){
+    if(!window)return;
+    auto monitor=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
+    if(!force&&monitor==frameRateMonitor)return;
+    auto found=std::find_if(fields.begin(),fields.end(),[](const auto& field){return field.first==fpsField;});
+    if(found==fields.end())return;
+    auto rate=monitorRefreshRate(window);auto values=frameRatesForMonitor(rate);
+    frameRateMonitor=monitor;
+    if(values==frameRates)return;
+    auto field=found->second;unsigned preferred=settings.stream.frameRate;
+    auto index=SendMessageW(field,CB_GETCURSEL,0,0);
+    if(index>=0&&size_t(index)<frameRates.size())preferred=frameRates[size_t(index)];
+    auto selected=frameRateForMonitor(preferred,rate);frameRates=std::move(values);
+    SendMessageW(field,WM_SETREDRAW,FALSE,0);SendMessageW(field,CB_RESETCONTENT,0,0);
+    for(auto value:frameRates){
+        auto text=std::to_wstring(value)+L" FPS";
+        if(std::find(streamFrameRates.begin(),streamFrameRates.end(),value)==streamFrameRates.end())text+=L" (Native)";
+        SendMessageW(field,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));
+    }
+    auto choice=std::find(frameRates.begin(),frameRates.end(),selected);
+    SendMessageW(field,CB_SETCURSEL,choice-frameRates.begin(),0);
+    SendMessageW(field,WM_SETREDRAW,TRUE,0);InvalidateRect(field,nullptr,FALSE);
 }
 void Launcher::showFields(bool visible)
 {
@@ -113,7 +139,8 @@ void Launcher::layout()
         if (id == bitrateField)
             r = {rail + margin + 32 + (cardWidth - 44) / 2, y + 269, (cardWidth - 64) / 2, 200};
         if (id == pairField)
-            r = {x - 12, y + (advanced ? 416.f : 92.f) + 147, 184, 30};
+            r = {x - 12, y + (advanced ? 496.f : 92.f) + 147, 184, 30};
+        if(id==fpsField)r={x-12,y+342,220,200};
         SetWindowPos(field, nullptr, static_cast<int>(r.x * scale), static_cast<int>(r.y * scale),
                      static_cast<int>(r.w * scale), static_cast<int>(r.h * scale),
                      SWP_NOZORDER | SWP_NOACTIVATE);
@@ -123,6 +150,7 @@ void Launcher::layout()
 }
 void Launcher::saveForm()
 {
+    refreshFrameRates(true);
     auto next = settings;
     for (auto [id, field] : fields)
     {
@@ -148,6 +176,7 @@ void Launcher::saveForm()
             if (index >= 0 && static_cast<size_t>(index) < values.size())
                 next.stream.bitrate = values[index];
         }
+        if(id==fpsField){auto index=SendMessageW(field,CB_GETCURSEL,0,0);if(index>=0&&size_t(index)<frameRates.size())next.stream.frameRate=frameRates[size_t(index)];}
     }
     if (!validHost(next.stream.host))
         throw std::runtime_error("Enter a valid host address");

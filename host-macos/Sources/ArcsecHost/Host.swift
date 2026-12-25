@@ -14,6 +14,16 @@ final class Host: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
     let inputQueue = DispatchQueue(label:"arcsec.input",qos:.userInteractive)
     lazy var input = InputInjector(queue: inputQueue)
     var inputSessions: [UUID:InputSession] = [:]
+    var datagram:HostDatagram?
+    var udpEnabled=false
+    var frameRate=90
+    var requestedBitrate=12
+    var lastRecoveryKeyframe:UInt64=0
+    var lastDatagramReport:UInt64=0
+    var captureRetryScheduled=false
+    var capturedFrames:UInt64=0
+    var encodeAttempts:UInt64=0
+    var encoderDropped:UInt64=0
     var listener: NWListener?
     var identity: HostIdentity?
     let pairing = PairingStore()
@@ -21,7 +31,7 @@ final class Host: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
     var connection: NWConnection?
     var peers: [UUID: NWConnection] = [:]
     var authenticatedPeers: Set<UUID> = []
-    var fileSessions: [UUID: SharedFilesSession] = [:]
+    var fileSessions: [UUID: FileTransferSession] = [:]
     let audio = SystemAudioCapture()
     let dropDestinations=DropDestinations()
     let dragExports=DragExports()
@@ -39,6 +49,7 @@ final class Host: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
     let displays = SessionDisplay()
     var stream: SCStream?
     var timer: DispatchSourceTimer?
+    var testPool:CVPixelBufferPool?
     var busy = false
     var latestCapture: CVPixelBuffer?
     var pendingCapture: CVPixelBuffer?

@@ -39,7 +39,8 @@ import SwiftUI
                     try data.write(to:URL(fileURLWithPath:CommandLine.arguments[index+1]));exit(0)
                 }
                 menu=HostMenu(model:control)
-                if control.autoHost || CommandLine.arguments.contains("--host"){await control.start()}
+                if CommandLine.arguments.contains("--host") ||
+                    (control.autoHost && !CommandLine.arguments.contains("--no-auto-host")){await control.start()}
                 if !login && !receivedLinks && !linkLaunch && !CommandLine.arguments.contains("--background"){menu?.showDefault()}
             }catch{
                 log("START FAILED: \(error.localizedDescription)")

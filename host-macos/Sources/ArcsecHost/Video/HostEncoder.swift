@@ -21,9 +21,9 @@ extension Host {
             kVTCompressionPropertyKey_AllowFrameReordering: false,
             kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_Main_AutoLevel,
             kVTCompressionPropertyKey_AverageBitRate: bitrate * 1_000_000,
-            kVTCompressionPropertyKey_ExpectedFrameRate: 60,
-            kVTCompressionPropertyKey_MaxKeyFrameInterval: 120,
-            kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 2,
+            kVTCompressionPropertyKey_ExpectedFrameRate: frameRate,
+            kVTCompressionPropertyKey_MaxKeyFrameInterval: frameRate*10,
+            kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 10,
             kVTCompressionPropertyKey_ColorPrimaries: kCVImageBufferColorPrimaries_ITU_R_709_2,
             kVTCompressionPropertyKey_TransferFunction: encodeRec709 ? kCVImageBufferTransferFunction_ITU_R_709_2 : kCVImageBufferTransferFunction_sRGB,
             kVTCompressionPropertyKey_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2
@@ -35,18 +35,23 @@ extension Host {
 
     func encode(_ image: CVPixelBuffer, capturedAt: UInt64 = FramePerformance.now()) {
         guard !configuring, connection?.state == .ready, configuredConnection === connection, let encoder else { return }
-        guard !busy else { skipped += 1; pendingCapture = image; pendingCaptureAt = capturedAt; return }
+        guard !busy, !udpEnabled || datagram?.canVideo == true else {
+            if pendingCapture != nil {skipped += 1}
+            pendingCapture = image; pendingCaptureAt = capturedAt;scheduleCaptureRetry();return
+        }
         busy = true
+        encodeAttempts += 1
         if performanceEnabled { performance.capture = capturedAt; performance.started = FramePerformance.now() }
         let props: CFDictionary? = forceKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         forceKey = false
-        let pts = CMTime(value: Int64(sequence), timescale: 60)
+        let pts = CMTime(value: Int64(sequence), timescale: CMTimeScale(frameRate))
         sequence += 1
-        let status = VTCompressionSessionEncodeFrame(encoder, imageBuffer: image, presentationTimeStamp: pts, duration: CMTime(value: 1, timescale: 60), frameProperties: props, sourceFrameRefcon: UnsafeMutableRawPointer(bitPattern: encoderGeneration + 1), infoFlagsOut: nil)
+        let status = VTCompressionSessionEncodeFrame(encoder, imageBuffer: image, presentationTimeStamp: pts, duration: CMTime(value: 1, timescale: CMTimeScale(frameRate)), frameProperties: props, sourceFrameRefcon: UnsafeMutableRawPointer(bitPattern: encoderGeneration + 1), infoFlagsOut: nil)
         if status != noErr { busy = false; forceKey = true; log("Encode error: \(status)") }
     }
     func encoded(_ status: OSStatus, _ sample: CMSampleBuffer?, generation: Int) {
         guard generation == encoderGeneration else { return }
+        if sample == nil {encoderDropped += 1}
         if performanceEnabled { performance.encoded = FramePerformance.now() }
         guard status == noErr, let sample, let block = sample.dataBuffer,
               let format = sample.formatDescription, let client = connection, client.state == .ready else {
@@ -82,7 +87,8 @@ extension Host {
         withUnsafeBytes(of: &size) { packet.append(contentsOf: $0) }
         packet.append(payload)
         if performanceEnabled { packet = performance.packet(skipped: skipped) + packet }
-        client.send(content: packet, completion: .contentProcessed { [weak self] error in
+        if performanceEnabled && keyframe {log("KEYFRAME bytes=\(packet.count)")}
+        let completed:@Sendable(Error?)->Void = { [weak self] error in
             guard let self else { return }
             self.queue.async {
             guard generation == self.encoderGeneration else { return }
@@ -98,6 +104,20 @@ extension Host {
                 self.encode(image, capturedAt: self.pendingCaptureAt)
             }
             }
-        })
+        }
+        if udpEnabled {
+            if datagram?.send(packet,channel:1,keyframe:keyframe)==true {completed(nil)}
+            else {busy=false;forceKey=true;scheduleCaptureRetry()}
+        } else {client.send(content:packet,completion:.contentProcessed{completed($0)})}
+    }
+    private func scheduleCaptureRetry(){
+        guard !captureRetryScheduled else{return};captureRetryScheduled=true
+        let generation=encoderGeneration
+        queue.asyncAfter(deadline:.now() + .milliseconds(2)){[weak self] in
+            guard let self,self.encoderGeneration==generation else{return}
+            self.captureRetryScheduled=false
+            guard !self.busy,let image=self.pendingCapture else{return}
+            let time=self.pendingCaptureAt;self.pendingCapture=nil;self.encode(image,capturedAt:time)
+        }
     }
 }

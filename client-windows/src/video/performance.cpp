@@ -80,6 +80,7 @@ void PerformanceMonitor::refresh()
         {L"ArcsecPack50", L"ArcsecPack95"},       {L"ArcsecDecode50", L"ArcsecDecode95"},
         {L"ArcsecQueue50", L"ArcsecQueue95"},     {L"ArcsecSubmit50", L"ArcsecSubmit95"},
         {L"ArcsecRead50", L"ArcsecRead95"}};
+    std::array<std::array<unsigned,2>,7> quantiles{};
     for (size_t stage = 0; stage < 7; ++stage)
     {
         std::vector<unsigned> values;
@@ -87,8 +88,9 @@ void PerformanceMonitor::refresh()
         for (const auto &sample : samples)
             if (stage >= 3 || sample.host)
                 values.push_back(sample.stages[stage]);
-        property(window, names[stage][0], timingPercentile(values, 50));
-        property(window, names[stage][1], timingPercentile(values, 95));
+        quantiles[stage]={timingPercentile(values,50),timingPercentile(values,95)};
+        property(window, names[stage][0], quantiles[stage][0]);
+        property(window, names[stage][1], quantiles[stage][1]);
     }
     auto ticks = processTicks();
     // CPU in tenths of one logical core's capacity; 1000 means 100% of one core.
@@ -106,6 +108,10 @@ void PerformanceMonitor::refresh()
         frames * 1'000'000.0 / (now - updated), (ticks - cpuTicks) * 10.0 / (now - cpuAt), hostCpu / 10.0,
         skipped, replaced);
     std::fflush(stdout);
+    constexpr const char* stages[]={"capture","encode","packetize","decode","queue","submit","read"};
+    std::printf("PIPELINE");
+    for(size_t i=0;i<7;++i)std::printf(" %s_p50_us=%u %s_p95_us=%u",stages[i],quantiles[i][0],stages[i],quantiles[i][1]);
+    std::printf("\n");std::fflush(stdout);
     frames = 0;
     updated = cpuAt = now;
     cpuTicks = ticks;

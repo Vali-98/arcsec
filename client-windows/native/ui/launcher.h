@@ -7,7 +7,6 @@
 #include "platform/tray.h"
 #include "services/desktop.h"
 #include "services/direct_transfers.h"
-#include "services/drop_target.h"
 #include "services/files.h"
 #include "services/mac_export.h"
 #include "services/switcher.h"
@@ -47,15 +46,11 @@ class Launcher
             integrationProgress,
             transferDone,
             exportEnded,
-            filesLoaded,
-            fileDone,
-            fileFailed,
-            fileProgress,
+            pairFailed,
             paired
         } kind;
         std::string text;
         DWORD code = 0;
-        std::vector<FileEntry> entries;
         uint64_t copied = 0, total = 0;
     };
     static LRESULT CALLBACK procedure(HWND, UINT, WPARAM, LPARAM);
@@ -68,6 +63,7 @@ class Launcher
     void button(Canvas &, int id, std::wstring_view label, Rect rect, bool destructive = false);
     void checkbox(Canvas &, int id, std::wstring_view label, bool checked, float x, float y);
     void createFields();
+    void refreshFrameRates(bool force=false);
     void updateFieldFont();
     void showFields(bool visible);
     void connect();
@@ -81,19 +77,12 @@ class Launcher
     void focusVideo();
     void setMenu(bool open);
     void finishStream();
-    void drawFiles(Canvas &, Rect);
-    void fileAction(int);
-    void refreshFiles();
-    void startFileTask(std::function<void(std::stop_token)>);
-    void handleFileEvent(Event);
     void pair();
     void initializeIntegrations();
     void desktopEvent(std::string_view encoded);
     void updateDirectDrops();
     void acceptMacExport(const Json &event);
     MacExport::Events exportEvents();
-    void dragSharedFile(size_t index);
-    void uploadSharedFiles(std::vector<std::wstring> paths);
     Settings settings;
     Canvas canvas;
     PerformanceView performanceView;
@@ -101,6 +90,8 @@ class Launcher
     ComPtr<ID2D1HwndRenderTarget> target;
     HWND window = nullptr, pending = nullptr, video = nullptr;
     std::vector<std::pair<int, HWND>> fields;
+    std::vector<unsigned> frameRates;
+    HMONITOR frameRateMonitor=nullptr;
     std::vector<Hit> hits;
     std::unique_ptr<Process> stream;
     std::unique_ptr<StreamView> streamView;
@@ -110,20 +101,11 @@ class Launcher
     std::unique_ptr<UnifiedSwitcher> switcher;
     std::unique_ptr<DirectTransfers> directTransfers;
     std::vector<std::unique_ptr<MacExport>> exports;
-    std::unique_ptr<FolderDropTarget> folderDrop;
-    Rect fileArea;
-    int pressedFile = -1;
-    POINT filePress{};
-    bool draggedFile = false;
     bool unifiedRouting = false;
     std::thread connectionThread, probeThread;
-    std::jthread fileThread;
-    std::vector<FileEntry> fileEntries;
-    std::wstring folderPath;
-    bool fileBusy = false, pairing = false;
+    std::jthread pairThread;
+    bool pairingBusy = false, pairing = false;
     bool probeAgain = false;
-    uint64_t copiedBytes = 0, totalBytes = 0;
-    float fileScroll = 0;
     std::atomic<bool> closing = false, probing = false;
     bool fixture = false, pageSettings = false, pageDevelopment = false, advanced = false, available = false, connecting = false,
          connected = false, menu = false, fullscreen = false, exitRequested = false;

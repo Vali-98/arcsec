@@ -1,6 +1,6 @@
 import Foundation
 
-enum SharedFolderManifest {
+enum TransferManifest {
     static func entries(at folder:URL,relative:String)throws->[[String:Any]] {
         var entries:[[String:Any]]=[]
         func walk(_ folder:URL,_ prefix:String,_ depth:Int)throws {

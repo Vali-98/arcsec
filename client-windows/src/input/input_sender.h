@@ -6,7 +6,7 @@
 #include <functional>
 #include <mutex>
 #include <thread>
-enum class InputKind : uint32_t { key = 1, move = 2, button = 3, scroll = 4, reset = 5, heartbeat = 6, configure = 7, bitrate = 8, ping = 9, inputProbe=10,shareTarget=11,desktopDrag=12 };
+enum class InputKind : uint32_t { key = 1, move = 2, button = 3, scroll = 4, reset = 5, heartbeat = 6, configure = 7, bitrate = 8, ping = 9, inputProbe=10,desktopDrag=12 };
 struct InputPacket {
     InputKind kind;
     uint32_t a = 0, b = 0, c = 0, d = 0;

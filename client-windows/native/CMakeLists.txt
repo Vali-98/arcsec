@@ -1,6 +1,7 @@
 add_executable(ArcsecClient WIN32
     app.cpp
     platform/text.cpp
+    platform/monitor.cpp
     platform/process.cpp
     platform/json.cpp
     platform/instance.cpp
@@ -9,7 +10,6 @@ add_executable(ArcsecClient WIN32
     services/files.cpp
     services/desktop.cpp
     services/direct_transfers.cpp
-    services/drop_target.cpp
     services/transfer_manifest.cpp
     services/drag_cache.cpp
     services/remote_stream.cpp
@@ -25,7 +25,7 @@ add_executable(ArcsecClient WIN32
     ui/launcher_fields.cpp
     ui/launcher_session.cpp
     ui/launcher_messages.cpp
-    ui/launcher_files.cpp
+    ui/launcher_pairing.cpp
     ui/launcher_integrations.cpp
     ui/performance_view.cpp
     ui/stream_view.cpp

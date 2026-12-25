@@ -4,7 +4,7 @@ import VirtualDisplayBridge
 
 // Display changes are called from the main actor by HostSettings.
 final class SessionDisplay {
-    private var virtual: UnsafeMutableRawPointer?
+    private var virtual: DisplayProcess?
     private var virtualID: CGDirectDisplayID = 0
     private let desktop = DesktopWindows()
     private var originalDisplay: CGDirectDisplayID = 0
@@ -13,12 +13,16 @@ final class SessionDisplay {
     private var originalMirror: CGDirectDisplayID = 0
     private var originalOrigins: [(CGDirectDisplayID, CGPoint)] = []
 
-    func configure(width: Int, height: Int, match: Bool) async throws -> CGDirectDisplayID {
+    func configure(width requestedWidth: Int, height requestedHeight: Int, match: Bool,frameRate:Int) async throws -> CGDirectDisplayID {
         restore()
         let main = CGMainDisplayID()
-        guard match, width > 0, height > 0 else { return main }
+        let mainMode=CGDisplayCopyDisplayMode(main)
+        func matchesRate(_ mode:CGDisplayMode)->Bool {abs(mode.refreshRate-Double(frameRate))<0.5}
+        let width=match && requestedWidth>0 ? requestedWidth:(mainMode?.pixelWidth ?? 1920)
+        let height=match && requestedHeight>0 ? requestedHeight:(mainMode?.pixelHeight ?? 1080)
+        if !match,let mainMode,matchesRate(mainMode) {return main}
         if let mode = CGDisplayCopyDisplayMode(main), mode.width == width, mode.height == height,
-           mode.pixelWidth == width, mode.pixelHeight == height { return main }
+           mode.pixelWidth == width, mode.pixelHeight == height,matchesRate(mode) { return main }
         originalDisplay = main
         originalBounds = CGDisplayBounds(main)
         desktop.remember(in: originalBounds)
@@ -29,15 +33,14 @@ final class SessionDisplay {
         CGGetOnlineDisplayList(32, &displays, &count)
         originalOrigins = displays.prefix(Int(count)).map { ($0, CGDisplayBounds($0).origin) }
         if let modes = CGDisplayCopyAllDisplayModes(main, nil) as? [CGDisplayMode],
-           let mode = modes.filter({ $0.width == width && $0.height == height && $0.pixelWidth == width && $0.pixelHeight == height }).max(by: { $0.refreshRate < $1.refreshRate }) {
+           let mode = modes.filter({ $0.width == width && $0.height == height && $0.pixelWidth == width && $0.pixelHeight == height && matchesRate($0) }).min(by: { $0.refreshRate < $1.refreshRate }) {
             try checkDisplay(CGDisplaySetDisplayMode(main, mode, nil), "Set display mode")
             return main
         }
-        var displayID: UInt32 = 0
-        guard let handle = ArcsecCreateDisplay(UInt32(width), UInt32(height), &displayID) else {
-            restore(); throw NSError(domain: "Cannot create a display at \(width)x\(height)", code: 1)
-        }
-        virtual = handle
+        let owner=DisplayProcess();virtual=owner
+        let displayID:UInt32
+        do {displayID=try await owner.start(width:width,height:height,frameRate:frameRate)}
+        catch {restore();throw error}
         virtualID = displayID
         for _ in 0..<20 where CGDisplayIsOnline(displayID) == 0 {
             try await Task.sleep(nanoseconds: 100_000_000)
@@ -52,12 +55,15 @@ final class SessionDisplay {
         // WindowServer can initially select a scaled/default mode. Require the
         // actual desktop mode, not merely an encoder-sized upscaled picture.
         guard let modes = CGDisplayCopyAllDisplayModes(displayID, [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary) as? [CGDisplayMode],
-              let exact = modes.first(where: { $0.width == width && $0.height == height && $0.pixelWidth == width && $0.pixelHeight == height }) else {
+              let exact = modes.first(where: { $0.width == width && $0.height == height && $0.pixelWidth == width && $0.pixelHeight == height && matchesRate($0) }) else {
             restore(); throw NSError(domain: "Exact session display mode unavailable", code: 1)
         }
-        if let current = CGDisplayCopyDisplayMode(displayID), current.width != width || current.height != height || current.pixelWidth != width || current.pixelHeight != height {
+        if let current = CGDisplayCopyDisplayMode(displayID), current.width != width || current.height != height || current.pixelWidth != width || current.pixelHeight != height || !matchesRate(current) {
             try checkDisplay(CGDisplaySetDisplayMode(displayID, exact, nil), "Select exact session display mode")
             try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        guard let actual=CGDisplayCopyDisplayMode(displayID),matchesRate(actual) else {
+            restore();throw NSError(domain:"Requested display refresh rate unavailable",code:1)
         }
         log("Virtual display \(displayID) online; previous display \(main) online: \(CGDisplayIsOnline(main))")
         var config: CGDisplayConfigRef?
@@ -92,7 +98,7 @@ final class SessionDisplay {
             for (display, origin) in originalOrigins where CGDisplayIsOnline(display) != 0 { CGConfigureDisplayOrigin(config, display, Int32(origin.x), Int32(origin.y)) }
             CGCompleteDisplayConfiguration(config, .forAppOnly)
         }
-        if let virtual { ArcsecDestroyDisplay(virtual) }
+        virtual?.stop()
         desktop.move(to: originalBounds); desktop.clear()
         virtualID = 0
         virtual = nil; originalDisplay = 0; originalMode = nil; originalOrigins = []

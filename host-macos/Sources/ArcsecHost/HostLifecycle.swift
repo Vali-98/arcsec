@@ -20,6 +20,7 @@ extension Host {
                 let task=self.configurationTask;task?.cancel()
                 self.connection=nil;self.authenticatedConnection=nil
                 self.viewerCredential=nil
+                self.datagram?.stop();self.datagram=nil;self.udpEnabled=false
                 let capture=self.invalidatePipeline();self.timer?.cancel();self.timer=nil
                 continuation.resume(returning:(capture,task))
             }

@@ -74,7 +74,7 @@ int fixture(std::wstring_view mode, const std::vector<std::wstring> &args)
         std::fflush(stdout);
         auto request = Json::parse(readFrame());
         auto operation = request.at(L"operation").text();
-        if (operation == L"list")
+        if (operation == L"export-tree")
             writeFrame(
                 R"({"ok":true,"entries":[{"name":"z.txt","path":"z.txt","directory":false,"size":3},{"name":"a","path":"a","directory":true,"size":0}]})");
         else if (operation == L"desktop-drag-begin")
@@ -84,7 +84,7 @@ int fixture(std::wstring_view mode, const std::vector<std::wstring> &args)
                     "Drag origin changed");
             writeFrame(R"({"ok":true,"nonce":4026531841})");
         }
-        else if (operation == L"download")
+        else if (operation == L"export-download")
         {
             writeFrame(R"({"ok":true,"size":7})");
             writeFrame("abc");
@@ -95,7 +95,7 @@ int fixture(std::wstring_view mode, const std::vector<std::wstring> &args)
             writeFrame(R"({"ok":true,"size":2})");
             writeFrame("too many bytes");
         }
-        else if (operation == L"upload")
+        else if (operation == L"drop-upload")
         {
             writeFrame(R"({"ok":true})");
             auto data = readFrame();
@@ -169,8 +169,8 @@ void processChecks()
 }
 void filesChecks()
 {
-    auto entries = Files::list(L"");
-    require(entries.size() == 2 && entries[0].directory && entries[1].size == 3, "Folder sorting failed");
+    auto entries = Files::tree(L"fixture");
+    require(entries.size() == 2 && entries[1].directory && entries[0].size == 3, "Export manifest changed");
     bool rejected = false;
     try
     {
@@ -235,8 +235,8 @@ void oleChecks()
     try
     {
         auto cache = std::make_shared<DragCache>(
-            std::vector<FileEntry>{{L"Folder", L"folder", true, false, 0},
-                                   {L"Folder/\u65e5\u672c.txt", L"fixture", false, false, 7}},
+            std::vector<FileEntry>{{L"Folder", L"folder", true, 0},
+                                   {L"Folder/\u65e5\u672c.txt", L"fixture", false, 7}},
             DragCache::Events{}, root);
         Microsoft::WRL::ComPtr<VirtualData> data;
         data.Attach(new VirtualData(cache));
@@ -338,6 +338,38 @@ void windowChecks()
         stream.close();
     }
     DestroyWindow(pending);
+    std::vector<HMONITOR> monitors;
+    EnumDisplayMonitors(nullptr, nullptr,
+        [](HMONITOR monitor, HDC, LPRECT, LPARAM context) -> BOOL {
+            reinterpret_cast<std::vector<HMONITOR> *>(context)->push_back(monitor);
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&monitors));
+    require(!monitors.empty(), "No monitors available for hidden placement checks");
+    for (auto monitor : monitors)
+    {
+        MONITORINFO info{sizeof(info)};
+        require(GetMonitorInfoW(monitor, &info), "Cannot read placement fixture monitor");
+        auto anchor = CreateWindowExW(0, L"STATIC", L"", WS_POPUP,
+            info.rcWork.left + 20, info.rcWork.top + 20, 100, 100,
+            nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        auto child = CreateWindowExW(0, L"STATIC", L"", WS_CHILD, 0, 0, 100, 100,
+            anchor, nullptr, GetModuleHandleW(nullptr), nullptr);
+        require(anchor && child, "Cannot create hidden monitor fixture");
+        {
+            StreamView stream({});
+            auto window = stream.create(child, 0, 0, false, false, anchor);
+            require(!IsWindowVisible(window) &&
+                    MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) == monitor,
+                    "Stream did not open on its panel's monitor");
+            stream.toggleFullscreen();
+            RECT bounds{};
+            GetWindowRect(window, &bounds);
+            require(EqualRect(&bounds, &info.rcMonitor),
+                    "Fullscreen stream moved away from its panel's monitor");
+            stream.toggleFullscreen();
+        }
+        DestroyWindow(anchor);
+    }
     auto owner = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, -30000, -30000, 100, 100,
                                  nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     auto panel = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, -30000, -30000, 100, 100, owner,
@@ -412,6 +444,55 @@ void notificationChecks()
         toast.update();
         GetLayeredWindowAttributes(window, &key, &alpha, &flags);
         require(alpha > 40 && alpha < 240, "Toast fade did not advance smoothly");
+        auto verifyPixels = [&](bool progress, unsigned background) {
+            auto dpi = GetDpiForWindow(window);
+            int width = MulDiv(460, dpi, 96), height = MulDiv(progress ? 66 : 48, dpi, 96);
+            SetWindowPos(window, nullptr, -30000, -30000, width, height,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            BITMAPINFO info{};
+            info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            info.bmiHeader.biWidth = width;
+            info.bmiHeader.biHeight = -height;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB;
+            void *bits = nullptr;
+            auto bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+            auto dc = CreateCompatibleDC(nullptr);
+            require(bitmap && dc && bits, "Cannot create toast drawing fixture");
+            auto previous = SelectObject(dc, bitmap);
+            std::memset(bits, 0, static_cast<size_t>(width) * height * 4);
+            SendMessageW(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+            GdiFlush();
+            auto pixels = static_cast<const uint32_t *>(bits);
+            unsigned textPixels = 0;
+            for (int y = 0; y < MulDiv(45, dpi, 96); ++y)
+                for (int x = 0; x < width; ++x)
+                {
+                    auto rgb = pixels[y * width + x];
+                    if ((rgb & 255) > 180 && ((rgb >> 8) & 255) > 180 &&
+                        ((rgb >> 16) & 255) > 180)
+                        ++textPixels;
+                }
+            bool backgroundDrawn = (pixels[0] & 0xffffff) == background;
+            bool progressDrawn = !progress ||
+                (pixels[MulDiv(50, dpi, 96) * width + MulDiv(30, dpi, 96)] & 0xffffff) == theme::accent;
+            SelectObject(dc, previous);
+            DeleteDC(dc);
+            DeleteObject(bitmap);
+            require(backgroundDrawn && textPixels > 100,
+                    "Toast rendered an empty background instead of readable text");
+            require(progressDrawn, "Transfer toast did not draw its progress bar");
+            require(!IsWindowVisible(window), "Toast drawing fixture became visible");
+        };
+        toast.notice(L"Immersive keyboard on");
+        verifyPixels(false, 0x24486a);
+        toast.notice(L"Immersive keyboard off");
+        verifyPixels(false, 0x24486a);
+        toast.notice(L"Connection failed", true);
+        verifyPixels(false, 0x692f39);
+        toast.transfer(L"Copying to Windows", 4, 7);
+        verifyPixels(true, 0x24486a);
         toast.transfer(L"Copying", 7, 7);
         toast.finish(true);
         require(!toast.active(), "Completed transfer toast was not dismissed immediately");

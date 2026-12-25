@@ -15,7 +15,8 @@ StreamView::~StreamView()
 {
     close();
 }
-HWND StreamView::create(HWND surface, double horizontal, double vertical, bool fill, bool visible)
+HWND StreamView::create(HWND surface, double horizontal, double vertical, bool fill, bool visible,
+                        HWND placementAnchor)
 {
     showing = visible;
     video = surface;
@@ -28,8 +29,16 @@ HWND StreamView::create(HWND surface, double horizontal, double vertical, bool f
     type.hIcon = LoadIconW(type.hInstance, MAKEINTRESOURCEW(101));
     type.lpszClassName = L"ArcsecNativeStream";
     RegisterClassW(&type);
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!GetMonitorInfoW(MonitorFromWindow(placementAnchor, MONITOR_DEFAULTTOPRIMARY), &monitor))
+        throw std::runtime_error("Cannot read stream monitor");
+    auto dpi = placementAnchor ? GetDpiForWindow(placementAnchor) : 96;
+    int width = std::min<int>(MulDiv(1280, dpi, 96), monitor.rcWork.right - monitor.rcWork.left);
+    int height = std::min<int>(MulDiv(800, dpi, 96), monitor.rcWork.bottom - monitor.rcWork.top);
+    int left = monitor.rcWork.left + (monitor.rcWork.right - monitor.rcWork.left - width) / 2;
+    int top = monitor.rcWork.top + (monitor.rcWork.bottom - monitor.rcWork.top - height) / 2;
     window = CreateWindowExW(0, type.lpszClassName, L"Arcsec", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                             CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800, nullptr, nullptr, type.hInstance, this);
+                             left, top, width, height, nullptr, nullptr, type.hInstance, this);
     if (!window)
         throw std::runtime_error("Cannot create stream window");
     BOOL dark = TRUE;
@@ -116,14 +125,6 @@ void StreamView::layout()
     ShowWindow(button, visible ? SW_SHOWNA : SW_HIDE);
     opacity();
     InvalidateRect(button, nullptr, FALSE);
-    if (video)
-    {
-        POINT sharePoint{origin.x + static_cast<int>(x * std::max(0L, area.right - size)),
-                         origin.y + static_cast<int>(y * std::max(0L, area.bottom - size))};
-        ScreenToClient(video, &sharePoint);
-        PostMessageW(video, WM_APP + 18, visible ? MAKELONG(sharePoint.x, sharePoint.y) : 0,
-                     visible ? MAKELONG(size, size) : 0);
-    }
 }
 void StreamView::opacity()
 {

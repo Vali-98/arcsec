@@ -15,7 +15,8 @@ class StreamView
     };
     explicit StreamView(Events events);
     ~StreamView();
-    HWND create(HWND video, double x, double y, bool fullscreen, bool visible = true);
+    HWND create(HWND video, double x, double y, bool fullscreen, bool visible = true,
+                HWND placementAnchor = nullptr);
     void close();
     void toggleFullscreen();
     void menuOpen(bool open);

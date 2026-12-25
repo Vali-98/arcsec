@@ -132,8 +132,7 @@ HRESULT DragCache::ensure(size_t index)
                     std::filesystem::create_directories(path(index).parent_path());
                     Files::download(
                         files[index].path, path(index), cancel.get_token(),
-                        [this, index](uint64_t copied, uint64_t) { progress(index, copied); },
-                        files[index].exported ? L"export-download" : L"download");
+                        [this, index](uint64_t copied, uint64_t) { progress(index, copied); });
                     if (std::filesystem::file_size(path(index)) != files[index].size)
                         throw std::runtime_error("File changed during copying");
                     state.result = S_OK;

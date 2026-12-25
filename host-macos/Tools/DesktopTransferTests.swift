@@ -24,8 +24,11 @@ import Foundation
         rejected{_=try destinations.resolve(directoryToken+"/link/copied.bin")};try files.removeItem(at:link)
         destinations.keepAlive();try destinations.finish(directoryToken)
         let nestedCopy=try Data(contentsOf:folder.appendingPathComponent("nested/file.bin"));precondition(nestedCopy==payload)
+        for invalid in ["../outside","/etc","nested/..","nested//child",".arcsec-upload-test","bad\\path","bad\0path"] {
+            rejected{_=try TransferPath.resolve(invalid,root:folder)}
+        }
         let hidden=folder.appendingPathComponent(".hidden");try Data([1,2,3]).write(to:hidden)
-        let manifest=try SharedFolderManifest.entries(at:folder,relative:"cap")
+        let manifest=try TransferManifest.entries(at:folder,relative:"cap")
         precondition(manifest.contains{($0["name"] as? String)==".hidden"})
         var canceled=false
         let cancelToken=try destinations.register(target:root.appendingPathComponent("canceled"),directory:true){error in canceled=error != nil}

@@ -7,6 +7,9 @@ struct StreamSettings {
     var width: Int, height: Int, bitrate: Int
     var matchDisplay: Bool
     var performance: Bool = false
+    var udp:Bool = false
+    var frameRate:Int = 60
+    var noAudio:Bool=false
 }
 extension Host {
     func handlePacket(_ data: Data, client: NWConnection) -> Bool {
@@ -28,9 +31,11 @@ extension Host {
         }
         if words[1] == 7 {
             let w = Int(words[2]), h = Int(words[3]), rate = Int(words[4])
-            guard (2...100).contains(rate), words[5] <= 3,
+            let fps=Int((words[5]>>8)&65535),selectedFPS=fps==0 ? 60:fps
+            guard (2...100).contains(rate), words[5] & ~UInt32(0x00ffff0f)==0,StreamFrameRate.accepts(selectedFPS),
                   (w == 0 && h == 0) || (w >= 320 && h >= 320 && w <= 4096 && h <= 4096 && w*h <= 8_847_360 && w%2 == 0 && h%2 == 0) else { return false }
-            configureSession(StreamSettings(width: w, height: h, bitrate: rate, matchDisplay: words[5] & 1 != 0, performance: words[5] & 2 != 0), client: client)
+            if words[5]&4 != 0,datagram?.ready != true {sendStatus(client,message:"UDP stream is not ready",error:true);return true}
+            configureSession(StreamSettings(width: w, height: h, bitrate: rate, matchDisplay: words[5] & 1 != 0, performance: words[5] & 2 != 0,udp:words[5]&4 != 0,frameRate:selectedFPS,noAudio:words[5]&8 != 0), client: client)
             return true
         }
         if words[1] == 8 {
@@ -39,7 +44,7 @@ extension Host {
             let value = Int(words[2])
             let result = VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: (value * 1_000_000) as CFNumber)
             if result == noErr {
-                bitrate = value; forceKey = true
+                bitrate = value; requestedBitrate=value;datagram?.setBitrate(value);forceKey = true
                 sendStatus(client, message: "Bitrate set to \(value) Mbps")
                 log("Bitrate: \(value) Mbps")
             } else { sendStatus(client, message: "Encoder rejected bitrate change (\(result))", error: true) }
@@ -54,6 +59,7 @@ extension Host {
         if let encoder { VTCompressionSessionInvalidate(encoder) }
         encoder = nil; busy = false; latestCapture = nil; pendingCapture = nil
         latestCaptureAt = 0; pendingCaptureAt = 0
+        testPool=nil
         cursorBusy=false;pendingCursor=nil
         let old = stream; stream = nil
         return old
@@ -68,7 +74,7 @@ extension Host {
                 try ensureSession(epoch:epoch,client:client)
                 let display: CGDirectDisplayID
                 if testPattern { display = CGMainDisplayID() }
-                else { display = try await displays.configure(width: settings.width, height: settings.height, match: settings.matchDisplay) }
+                else { display = try await displays.configure(width: settings.width, height: settings.height, match: settings.matchDisplay, frameRate:settings.frameRate) }
                 try ensureSession(epoch:epoch,client:client)
                 let mode = CGDisplayCopyDisplayMode(display)
                 capturedDisplay=display
@@ -76,7 +82,11 @@ extension Host {
                 let h = settings.height == 0 ? (mode?.pixelHeight ?? 1080) : settings.height
                 try queue.sync {
                     width = w; height = h; bitrate = settings.bitrate; sequence = 0; forceKey = true
+                    frameRate=settings.frameRate;requestedBitrate=settings.bitrate;udpEnabled=settings.udp;datagram?.setBitrate(settings.bitrate)
+                    captureRetryScheduled=false
+                    if testPattern {timer?.schedule(deadline:.now(),repeating:.nanoseconds(1_000_000_000/frameRate))}
                     performanceEnabled = settings.performance; performance = FramePerformance(); skipped = 0
+                    capturedFrames=0;encodeAttempts=0;encoderDropped=0
                     try createEncoder()
                 }
                 if !testPattern { try await startCapture(displayID: display,epoch:epoch) }
@@ -86,8 +96,8 @@ extension Host {
                     self.configurationTask = nil
                     guard self.connection === client else { self.stopSession(); return }
                     self.configuredConnection = client
-                    if !self.testPattern { self.startAudio(client:client) }
-                    self.sendStatus(client, message: "Connected: \(w)x\(h), \(self.bitrate) Mbps; drop-target-v1")
+                    if !self.testPattern && !settings.noAudio { self.startAudio(client:client) }
+                    self.sendStatus(client, message: "Connected: \(w)x\(h), \(self.bitrate) Mbps, \(self.frameRate) fps, \(self.udpEnabled ? "UDP":"TCP")")
                     if let image = self.latestCapture { self.encode(image, capturedAt: self.latestCaptureAt) }
                     self.drainSettings()
                 }
@@ -106,6 +116,7 @@ extension Host {
         }
     }
     func stopSession() {
+        datagram?.stop();datagram=nil;udpEnabled=false
         viewerCredential=nil
         MainRunLoop.perform{self.desktop.reset()}
         audio.stop()
@@ -115,6 +126,7 @@ extension Host {
             self.cursor?.stop();self.cursor=nil
             try? await old?.stopCapture()
             displays.restore()
+            log("Stream stopped; session display restored")
             queue.async { self.configuring = false; self.drainSettings() }
         }
     }

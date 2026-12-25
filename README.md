@@ -6,9 +6,9 @@ Stream a headless Mac mini to a Windows PC. Currently in alpha (0.1.0).
 
 ## Features
 
-- Video and system audio streaming, with adjustable resolution and bitrate.
+- UDP video and system audio, with adjustable resolution, bitrate, and frame rate.
 - Keyboard and mouse input, immersive keyboard capture, and fullscreen mode.
-- Shared-folder transfers with drag and drop.
+- Direct file and folder transfers with drag and drop.
 - Mac cursor display with Host, Client, or Scaled cursor sizing.
 - Mac audio muted while streaming and restored on disconnect.
 - Mac hosting controls and optional start at login.
@@ -41,7 +41,14 @@ The Windows EXE includes its C++ runtime and needs no additional runtime install
 3. **Connect** appears when the host is reachable. Click it, compare the certificate fingerprint with the Mac panel,
    and enter the pairing code.
 
-Apps connect directly on TCP 47990. SSH is only used for development.
+Apps use TCP 47990 for setup and files, and UDP 47991 for streaming. UDP media is
+unencrypted and intended for trusted private networks. A failed UDP connection
+ends the stream; there is no automatic TCP fallback. SSH is only used for development.
+
+Frame-rate choices are 60, 90, 120, and 240 FPS, capped to the Windows monitor's
+active refresh rate. Its native rate is added when different, such as 165 FPS.
+Choices update when the panel moves between monitors. Higher rates depend on
+capture, encoder, decoder, and source performance.
 
 ## Controls
 
@@ -83,13 +90,6 @@ stream. Click the tray icon to reopen Arcsec, or right-click it for **Quit**.
 
 ## File transfers
 
-Files are shared through `~/arcsec` on the Mac.
-
-- **To Mac:** drop files or folders onto the stream or shared-folder list.
-- **To Windows:** drag files or folders from the shared-folder list into Explorer or a compatible upload target.
-- **Open on Mac:** click the folder icon to open the displayed folder in Finder.
-- **From the Mac desktop:** drag a file onto the floating Arcsec button to copy it into the shared folder.
-
 With **Direct cross-system file and folder drops** enabled, Windows drops onto
 the stream are offered to the Mac app under the pointer. To copy a Mac file out
 of the stream, drag it over a stream edge, then onto the Windows target. Copies
@@ -109,7 +109,7 @@ make
 make run
 ```
 
-[Build and testing](docs/development.md) | [Protocol](docs/protocol.md)
+[Build and testing](docs/development.md) | [Protocol](docs/protocol.md) | [UDP packet design](docs/udp.md)
 
 ## License
 

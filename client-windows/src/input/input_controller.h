@@ -11,7 +11,7 @@ public:
     ~InputController();
     bool handle(UINT message, WPARAM, LPARAM);
     void releaseAll();
-    void setVideoSize(unsigned width, unsigned height) { videoWidth = width; videoHeight = height; shareTargetSent=false;sendShareTarget(); }
+    void setVideoSize(unsigned width, unsigned height) { videoWidth = width; videoHeight = height; }
     bool ownsFocus() const;
     bool enabled=true;
 private:
@@ -22,10 +22,6 @@ private:
     void activate();
     void deactivate();
     void releaseLocalModifiers();
-    void sendShareTarget(bool visible=true);
-    RECT shareTarget{};
-    bool shareTargetSupported=false,shareTargetSent=false;
-    std::array<uint32_t,4> lastShareTarget{};
     HWND window;
     HWND ownerRoot=nullptr;
     InputSender& sender;

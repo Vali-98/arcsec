@@ -49,7 +49,6 @@ void InputController::activate() {
     if (!hook) { PostMessage(window, WM_CLOSE, 0, 0); return; }
     SetPropW(window,L"ArcsecKeyboardHook",hook);
     releaseLocalModifiers();
-    sendShareTarget();
 }
 void InputController::releaseLocalModifiers() {
     INPUT events[8]{}; unsigned count = 0;
@@ -62,7 +61,6 @@ void InputController::releaseLocalModifiers() {
     if (count) SendInput(count, events, sizeof(INPUT));
 }
 void InputController::deactivate() {
-    sendShareTarget(false);
     releaseAll();
     releaseLocalModifiers();
     if (hook) { UnhookWindowsHookEx(hook); hook = nullptr; }
@@ -144,19 +142,6 @@ bool InputController::move(POINT point, bool clamp) {
         static_cast<uint32_t>((int64_t(y)-rect.top)*65535/(rect.bottom-rect.top-1))});
     return true;
 }
-void InputController::sendShareTarget(bool visible) {
-    if(!shareTargetSupported)return;
-    std::array<uint32_t,4> target{};
-    RECT client{},intersection{};GetClientRect(window,&client);
-    auto viewport=videoViewport(client.right,client.bottom,videoWidth,videoHeight);
-    if(visible && ownsFocus() && IntersectRect(&intersection,&shareTarget,&viewport) && viewport.right-viewport.left>1 && viewport.bottom-viewport.top>1) {
-        auto x=[&](LONG value){return static_cast<uint32_t>(std::clamp(int64_t(value-viewport.left)*65535/(viewport.right-viewport.left-1),int64_t(0),int64_t(65535)));};
-        auto y=[&](LONG value){return static_cast<uint32_t>(std::clamp(int64_t(value-viewport.top)*65535/(viewport.bottom-viewport.top-1),int64_t(0),int64_t(65535)));};
-        target={x(intersection.left),y(intersection.top),x(intersection.right),y(intersection.bottom)};
-        if(target[0]>=target[2]||target[1]>=target[3])target={};
-    }
-    if(!shareTargetSent||target!=lastShareTarget){sender.post({InputKind::shareTarget,target[0],target[1],target[2],target[3]});lastShareTarget=target;shareTargetSent=true;}
-}
 bool InputController::handle(UINT message, WPARAM w, LPARAM l) {
     if(message==Messages::dragGuard){
         bool wasBlocked=dragGuard.blocked;
@@ -165,9 +150,6 @@ bool InputController::handle(UINT message, WPARAM w, LPARAM l) {
         else if(wasBlocked&&!dragGuard.blocked&&ownsFocus())activate();
         return true;
     }
-    if(message==Messages::shareTargetSupported){shareTargetSupported=w!=0;shareTargetSent=false;sendShareTarget();return true;}
-    if(message==Messages::shareTarget){shareTarget={LONG(LOWORD(w)),LONG(HIWORD(w)),LONG(LOWORD(w)+LOWORD(l)),LONG(HIWORD(w)+HIWORD(l))};sendShareTarget();return true;}
-    if(message==WM_SIZE){sendShareTarget();return false;}
     if(message==WM_APP+14){enabled=w==0;if(!enabled)deactivate();else if(ownsFocus())activate();return true;}
     if(message==WM_SETCURSOR && LOWORD(l)==HTCLIENT && ownsFocus()) {
         POINT point{}; GetCursorPos(&point); ScreenToClient(window,&point);

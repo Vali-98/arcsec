@@ -125,7 +125,7 @@ std::vector<FileEntry> expandExports(const std::vector<FileEntry> &roots, std::s
     std::set<std::wstring, CaseLess> names;
     for (const auto &root : roots)
     {
-        if ((root.exported && !validCapability(root.path)) || root.name.find(L'/') != std::wstring::npos)
+        if (!validCapability(root.path) || root.name.find(L'/') != std::wstring::npos)
             throw std::runtime_error("Invalid dragged item");
         auto add = [&](FileEntry entry) {
             auto safe = transferName(entry.name);
@@ -138,7 +138,7 @@ std::vector<FileEntry> expandExports(const std::vector<FileEntry> &roots, std::s
         add(root);
         if (!root.directory)
             continue;
-        for (auto entry : Files::tree(root.path, root.exported, stop))
+        for (auto entry : Files::tree(root.path, stop))
         {
             auto prefix = root.path + L"/";
             if (!entry.path.starts_with(prefix))

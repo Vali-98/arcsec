@@ -22,7 +22,8 @@
 - (instancetype)initWithDescriptor:(id)descriptor;
 - (BOOL)applySettings:(id)settings;
 @end
-void *ArcsecCreateDisplay(uint32_t width, uint32_t height, uint32_t *displayID) {
+void *ArcsecCreateDisplay(uint32_t width, uint32_t height, uint32_t frameRate, uint32_t *displayID) {
+    if(frameRate<24||frameRate>1000)return NULL;
     Class descriptorClass = NSClassFromString(@"CGVirtualDisplayDescriptor");
     Class modeClass = NSClassFromString(@"CGVirtualDisplayMode");
     Class settingsClass = NSClassFromString(@"CGVirtualDisplaySettings");
@@ -40,7 +41,7 @@ void *ArcsecCreateDisplay(uint32_t width, uint32_t height, uint32_t *displayID) 
         ArcsecVirtualDisplay *display = [[displayClass alloc] initWithDescriptor:descriptor];
         ArcsecDisplaySettings *settings = [[settingsClass alloc] init];
         settings.hiDPI = 0;
-        settings.modes = @[[[modeClass alloc] initWithWidth:width height:height refreshRate:60]];
+        settings.modes = @[[[modeClass alloc] initWithWidth:width height:height refreshRate:frameRate]];
         if (!display || ![display applySettings:settings]) return NULL;
         *displayID = display.displayID;
         return (void *)CFBridgingRetain(display);

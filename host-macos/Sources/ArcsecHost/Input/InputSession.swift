@@ -9,15 +9,21 @@ final class InputSession: @unchecked Sendable {
     private let lock = NSLock()
     private var active = true
     private var lastDropKeepAlive=Date.distantPast
-    @MainActor private var dropTarget:HostDropTarget?
     init(host:Host,client:NWConnection){self.host=host;self.client=client}
     private var isActive:Bool {lock.lock();defer{lock.unlock()};return active}
-    func cancel(){lock.lock();active=false;lock.unlock();if let host {host.inputQueue.async{host.input.releaseAll()}};Task{@MainActor [self] in dropTarget?.close();dropTarget=nil}}
+    func cancel(){lock.lock();active=false;lock.unlock();if let host {host.inputQueue.async{host.input.releaseAll()}}}
     func start(){read()}
     private func read(){
         client.receive(minimumIncompleteLength:24,maximumLength:24){[weak self] data,_,complete,error in
-            guard let self,self.isActive,let host=self.host else{return}
+            guard let self,self.isActive else{return}
             guard error==nil,let data,data.count==24 else{self.cancel();self.client.cancel();return}
+            self.consume(data)
+            if complete {self.cancel();self.client.cancel()} else {self.read()}
+        }
+    }
+    func consume(_ data:Data){
+            guard self.isActive,let host=self.host else{return}
+            guard data.count==24 else{self.cancel();self.client.cancel();return}
             let bytes=Array(data)
             let words=stride(from:0,to:24,by:4).map{offset in (0..<4).reduce(UInt32(0)){($0<<8)|UInt32(bytes[offset+$1])}}
             guard words[0]==0x41524349 else{self.client.cancel();return}
@@ -46,28 +52,12 @@ final class InputSession: @unchecked Sendable {
                     guard let self,let host,self.isActive,host.desktop.dropsEnabled else{return}
                     host.desktop.windowsDrop.update(x:words[2],y:words[3],phase:words[4],nonce:words[5])
                 }
-            } else if words[1]==11 {
-                let rectangle=Array(words[2...5])
-                guard rectangle.allSatisfy({$0<=65535}),rectangle.allSatisfy({$0==0}) || (rectangle[0]<rectangle[2] && rectangle[1]<rectangle[3])else{self.client.cancel();return}
-                Task{@MainActor [weak self,weak host] in
-                    guard let self,let host,self.isActive else{return}
-                    if rectangle.allSatisfy({$0==0}){self.dropTarget?.stop();return}
-                    if self.dropTarget==nil {
-                        self.dropTarget=HostDropTarget(state:{[weak host] in
-                            guard let host else{return (false,.zero)}
-                            return host.inputQueue.sync{host.input.dragState}
-                        }){[weak self,weak host] message in
-                            guard let self,let host,self.isActive else{return}
-                            host.queue.async{guard host.connection === self.client else{return};host.sendStatus(self.client,message:"Shared folder: "+message)}
-                        }
-                    }
-                    self.dropTarget?.update(rectangle,display:host.capturedDisplay)
-                }
+            } else if words[1]==13 {
+                guard words[2...5].allSatisfy({$0==0})else{self.client.cancel();return}
+                host.queue.async{if self.isActive,host.connection === self.client{host.requestKeyframe()}}
             } else if words[1]==7 || words[1]==8 {
                 if words[1]==7{log("Received stream configuration")}
                 host.queue.async{guard self.isActive,host.connection === self.client else{return};if !host.handlePacket(data,client:self.client){self.client.cancel()}}
             } else {self.client.cancel();return}
-            if complete {self.cancel();self.client.cancel()} else {self.read()}
-        }
     }
 }

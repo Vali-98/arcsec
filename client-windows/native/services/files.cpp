@@ -107,7 +107,7 @@ uint64_t fileSize(const Json &value)
         throw std::runtime_error("Invalid file size");
     return static_cast<uint64_t>(size);
 }
-std::vector<FileEntry> entries(const Json &reply, bool exported)
+std::vector<FileEntry> entries(const Json &reply)
 {
     std::vector<FileEntry> result;
     for (const auto &item : reply.at(L"entries").items())
@@ -115,7 +115,7 @@ std::vector<FileEntry> entries(const Json &reply, bool exported)
         auto name = item.at(L"name").text(), path = item.at(L"path").text();
         if (name.empty() || name.size() > 32767 || path.size() > 32767)
             throw std::runtime_error("Invalid file entry");
-        result.push_back({std::move(name), std::move(path), item.at(L"directory").boolean(), exported,
+        result.push_back({std::move(name), std::move(path), item.at(L"directory").boolean(),
                           fileSize(item.at(L"size"))});
     }
     return result;
@@ -132,27 +132,13 @@ Json Files::command(const Json &request, std::stop_token cancel)
     channel.end();
     return channel.reply();
 }
-std::vector<FileEntry> Files::list(std::wstring_view path, std::stop_token cancel)
+std::vector<FileEntry> Files::tree(std::wstring_view path, std::stop_token cancel)
 {
-    auto result = entries(command(fileRequest(L"list", path), cancel), false);
-    std::sort(result.begin(), result.end(), [](const FileEntry &a, const FileEntry &b) {
-        if (a.directory != b.directory)
-            return a.directory;
-        return CompareStringOrdinal(a.name.c_str(), -1, b.name.c_str(), -1, TRUE) == CSTR_LESS_THAN;
-    });
-    return result;
+    return entries(command(fileRequest(L"export-tree", path), cancel));
 }
-std::vector<FileEntry> Files::tree(std::wstring_view path, bool exported, std::stop_token cancel)
+void Files::createFolder(std::wstring_view path, std::stop_token cancel)
 {
-    return entries(command(fileRequest(exported ? L"export-tree" : L"tree", path), cancel), exported);
-}
-void Files::openFolder(std::wstring_view path, std::stop_token cancel)
-{
-    command(fileRequest(L"open-folder", path), cancel);
-}
-void Files::createFolder(std::wstring_view path, std::stop_token cancel, std::wstring_view operation)
-{
-    command(fileRequest(operation, path), cancel);
+    command(fileRequest(L"drop-mkdir", path), cancel);
 }
 void Files::upload(std::wstring_view path, const std::filesystem::path &source, std::stop_token cancel,
                    Progress progress, std::wstring_view operation)

@@ -71,7 +71,7 @@ try {
         host-pattern {& "$PSScriptRoot/run-host.ps1" -Background -TestPattern}
         test {
             Configure-Client
-            Invoke-Tool cmake @('--build','build/windows','--config','Release','--target','ArcsecCoreTests','ArcsecCursorTests','ArcsecSecretsTests','ArcsecNativeTests')
+            Invoke-Tool cmake @('--build','build/windows','--config','Release','--target','ArcsecCoreTests','ArcsecCursorTests','ArcsecSecretsTests','ArcsecNativeTests','ArcsecDatagramTests')
             Invoke-Tool ctest @('--test-dir','build/windows','-C','Release','--output-on-failure')
         }
         dist {

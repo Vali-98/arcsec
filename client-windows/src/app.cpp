@@ -89,28 +89,46 @@ void receiveVideo(HWND window, const Options& options, std::atomic<int>& result)
             }
             std::vector<unsigned char> bytes;
             HostFrameTiming hostTiming;
+            ULONGLONG lastNetworkReport=0;
             while (!stopping) {
                 uint32_t bodyReadUs=0;
                 if (!connection->receiveVideo(bytes,options.player.performance?&bodyReadUs:nullptr)) { if (!stopping) throw std::runtime_error("Stream disconnected"); break; }
+                if(connection->isUDP()&&GetTickCount64()-lastNetworkReport>=1000){
+                    auto stats=connection->datagramStatistics();
+                    auto property=[&](const wchar_t* key,uint64_t value){SetPropW(window,key,reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(value)));};
+                    property(L"ArcsecUDP",1);property(L"ArcsecRTT",stats.rttUs/1000);property(L"ArcsecUdpSent",stats.sentBytes);property(L"ArcsecUdpReceived",stats.receivedBytes);
+                    property(L"ArcsecUdpRetransmits",stats.retransmitted);property(L"ArcsecUdpExpired",stats.expired);property(L"ArcsecUdpPending",stats.pendingBytes);property(L"ArcsecUdpReportAt",GetTickCount64());
+                    std::printf("NETWORK transport=udp sent_bytes=%llu received_bytes=%llu rtt_us=%u retransmits=%llu expired=%llu queued_bytes=%zu\n",
+                        static_cast<unsigned long long>(stats.sentBytes),static_cast<unsigned long long>(stats.receivedBytes),stats.rttUs,
+                        static_cast<unsigned long long>(stats.retransmitted),static_cast<unsigned long long>(stats.expired),stats.pendingBytes);std::fflush(stdout);
+                    lastNetworkReport=GetTickCount64();
+                    if(options.benchmark){
+                        std::printf("TRAFFIC video=%llu audio=%llu input=%llu cursor=%llu data_headers=%llu control=%llu duplicate_payload=%llu upstream_repair=%llu at_ms=%llu input_queue_us=%llu\n",
+                            stats.receivedPayload[0],stats.receivedPayload[1],stats.receivedPayload[2],stats.receivedPayload[3],
+                            stats.receivedDataHeaders,stats.receivedControlBytes,stats.duplicatePayloadBytes,stats.retransmittedBytes,GetTickCount64(),
+                            static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(GetPropW(window,L"ArcsecInputQueueUs"))));
+                        std::fflush(stdout);
+                    }
+                }
                 if(readFrameTiming(bytes,hostTiming))continue;
                 unsigned audioRate=0,audioFrames=0;
-                if(audioPacket(bytes,audioRate,audioFrames)){if(!options.noAudio)audio.push(bytes,audioRate,audioFrames);continue;}
+                if(audioPacket(bytes,audioRate,audioFrames)){if(!options.noAudio&&!options.benchmark)audio.push(bytes,audioRate,audioFrames);continue;}
                 unsigned cw=0,ch=0,cx=0,cy=0;
                 if(cursorPacket(bytes,cw,ch,cx,cy)){if(cursorDisplay)cursorDisplay->submit(bytes);continue;}
                 HostStatus status;
                 if (readHostStatus(bytes, status)) {
                     if(status.kind==5){
+                        if(options.benchmark)continue;
                         if(status.message.empty() || status.message.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")!=std::string::npos)throw std::runtime_error("Invalid desktop event");
                         std::printf("DESKTOP_EVENT=%s\n",status.message.c_str());fflush(stdout);continue;
                     }
                     std::printf("%s\n", status.message.c_str()); fflush(stdout);
                     if (status.error) throw std::runtime_error(status.message);
                     if (status.kind==3) {
-                        SetPropW(window,L"ArcsecRTT",reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>((inputClockMicroseconds()-status.width)/1000)));
+                        if(!connection->isUDP())SetPropW(window,L"ArcsecRTT",reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>((inputClockMicroseconds()-status.width)/1000)));
                         continue;
                     }
                     if(status.kind==4){SetPropW(window,L"ArcsecInputQueueUs",reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(status.height)));continue;}
-                    if(status.message.ends_with("; drop-target-v1"))PostMessage(window,Messages::shareTargetSupported,1,0);
                     SetPropW(window, L"ArcsecBitrate", reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(status.bitrate)));
                     SetPropW(window, L"ArcsecWidth", reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(status.width)));
                     SetPropW(window, L"ArcsecHeight", reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(status.height)));
@@ -126,7 +144,7 @@ void receiveVideo(HWND window, const Options& options, std::atomic<int>& result)
                 player.push(bytes,timing);hostTiming={};
             }
         }
-    } catch (const std::exception& error) { std::fprintf(stderr, "ERROR: %s\n", error.what()); fflush(stderr); result = 1; }
+    } catch (const std::exception& error) { if(!stopping){std::fprintf(stderr, "ERROR: %s\n", error.what()); fflush(stderr); result = 1;} }
     if (mf) MFShutdown();
     if (com) CoUninitialize();
     PostMessage(window, WM_CLOSE, 0, 0);
@@ -153,24 +171,27 @@ int arcsecStreamMain(int argc, char** argv) {
         auto style=parent?WS_CHILD|WS_VISIBLE:WS_OVERLAPPEDWINDOW|(options.hidden?0:WS_VISIBLE);
         HWND window = CreateWindow(wc.lpszClassName, L"Arcsec | keyboard normal | Ctrl+Shift+I for immersive input", style, parent?0:options.windowX, parent?0:options.windowY, parent?bounds.right:1280, parent?bounds.bottom:760, parent, nullptr, instance, nullptr);
         if (!window) throw std::runtime_error("Window creation failed");
-        FileDropReceiver dropReceiver(window);
+        std::unique_ptr<FileDropReceiver> dropReceiver;
+        if(!options.benchmark)dropReceiver=std::make_unique<FileDropReceiver>(window);
         std::printf("WINDOW_HANDLE=%llu\n",static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(window)));fflush(stdout);
         if(!parent)AppendMenuW(GetSystemMenu(window,FALSE),MF_STRING,0xe000,L"Fullscreen\tF11");
         if (options.fullscreen && !parent) fullscreen.toggle(window);
         if (options.seconds) SetTimer(window, 1, options.seconds * 1000, nullptr);
         std::atomic<int> result = 0;
         runResult=&result;
-        CursorDisplay cursors(window,options.cursorMode);cursorDisplay=&cursors;
+        std::unique_ptr<CursorDisplay> cursors;
+        if(!options.benchmark){cursors=std::make_unique<CursorDisplay>(window,options.cursorMode);cursorDisplay=cursors.get();}
         InputSender sender(channel, [&] {
             if (!stopping) {
                 result = 1;
-                std::fprintf(stderr, "ERROR: input transport failed or its queue overflowed\n"); fflush(stderr);
+                std::fprintf(stderr, "ERROR: %s\n",channel.failureReason().c_str()); fflush(stderr);
                 PostMessage(window, WM_CLOSE, 0, 0);
             }
         });
         inputSender = &sender;
-        sender.post({InputKind::configure, options.width, options.height, options.bitrate, (options.width ? 1u : 0u) | (options.player.performance && channel.performanceSupported() ? 2u : 0u)});
-        InputController controller(window, sender, options.swapCommandControl); input = &controller;
+        sender.post({InputKind::configure, options.width, options.height, options.bitrate, (options.width ? 1u : 0u) | (options.player.performance && channel.performanceSupported() ? 2u : 0u) | (channel.isUDP()?4u:0u) | (options.noAudio?8u:0u) | (options.player.frameRate<<8)});
+        std::unique_ptr<InputController> controller;
+        if(!options.benchmark){controller=std::make_unique<InputController>(window,sender,options.swapCommandControl);input=controller.get();}
         std::thread worker([&] { receiveVideo(window, options, result); });
         MSG message{};
         while (GetMessage(&message, nullptr, 0, 0) > 0) { TranslateMessage(&message); DispatchMessage(&message); }

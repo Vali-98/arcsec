@@ -103,12 +103,12 @@ void Launcher::click(int id)
     else if (id == openLogs)
         ShellExecuteW(window, L"open", (settingsDirectory() / L"logs").c_str(), nullptr, nullptr,
                       SW_SHOWNORMAL);
-    else if (id >= 200)
-        fileAction(id);
     InvalidateRect(window, nullptr, FALSE);
 }
 LRESULT Launcher::message(UINT message, WPARAM w, LPARAM l)
 {
+    if(message==WM_MOVE||message==WM_WINDOWPOSCHANGED)refreshFrameRates();
+    if(message==WM_DISPLAYCHANGE)refreshFrameRates(true);
     if (drawChoice(message, w, l))
         return TRUE;
     if (tray.message(message, w, l))
@@ -182,19 +182,6 @@ LRESULT Launcher::message(UINT message, WPARAM w, LPARAM l)
             }
         return 0;
     }
-    if (message == WM_MOUSEMOVE && pressedFile >= 0 && (w & MK_LBUTTON))
-    {
-        if (std::abs(GET_X_LPARAM(l) - filePress.x) > GetSystemMetrics(SM_CXDRAG) ||
-            std::abs(GET_Y_LPARAM(l) - filePress.y) > GetSystemMetrics(SM_CYDRAG))
-        {
-            auto index = pressedFile;
-            pressedFile = -1;
-            draggedFile = true;
-            ReleaseCapture();
-            dragSharedFile(static_cast<size_t>(index));
-        }
-        return 0;
-    }
     if (message == WM_MOUSEMOVE)
     {
         float x = GET_X_LPARAM(l) * 96.f / dpi, y = GET_Y_LPARAM(l) * 96.f / dpi;
@@ -235,27 +222,6 @@ LRESULT Launcher::message(UINT message, WPARAM w, LPARAM l)
         SetCapture(window);
         return 0;
     }
-    if (message == WM_LBUTTONDOWN)
-    {
-        draggedFile = false;
-        if (hovered >= 1000 && hovered < 11000)
-        {
-            pressedFile = hovered - 1000;
-            filePress = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
-            SetCapture(window);
-        }
-        return 0;
-    }
-    if (message == WM_LBUTTONUP && (draggedFile || pressedFile >= 0))
-    {
-        auto index = pressedFile;
-        pressedFile = -1;
-        ReleaseCapture();
-        if (!draggedFile && index >= 0)
-            fileAction(1000 + index);
-        draggedFile = false;
-        return 0;
-    }
     if (message == WM_LBUTTONUP)
     {
         if (handleDragging)
@@ -282,21 +248,9 @@ LRESULT Launcher::message(UINT message, WPARAM w, LPARAM l)
     }
     if (message == WM_MOUSEWHEEL && (!connected || menu))
     {
-        POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
-        ScreenToClient(window, &point);
-        if (connected && !pageSettings && !pageDevelopment && fileArea.contains(point.x * 96.f / dpi, point.y * 96.f / dpi))
-        {
-            fileScroll = std::clamp(
-                fileScroll - GET_WHEEL_DELTA_WPARAM(w) / 3.f, 0.f,
-                std::max(0.f, (fileEntries.size() + (folderPath.empty() ? 0 : 1)) * 44.f - fileArea.h));
-            InvalidateRect(window, nullptr, FALSE);
-        }
-        else
-        {
-            float maximum = pageDevelopment ? std::max(0.f, 870.f-height) : pageSettings ? 180.f : 120.f;
-            scroll = std::clamp(scroll - GET_WHEEL_DELTA_WPARAM(w) / 3.f, 0.f, maximum);
-            layout();
-        }
+        float maximum = pageDevelopment ? std::max(0.f, 940.f-height) : pageSettings ? 180.f : advanced ? 220.f : 120.f;
+        scroll = std::clamp(scroll - GET_WHEEL_DELTA_WPARAM(w) / 3.f, 0.f, maximum);
+        layout();
         return 0;
     }
     if (message == WM_KEYDOWN && w == VK_F11)
@@ -318,6 +272,7 @@ LRESULT Launcher::message(UINT message, WPARAM w, LPARAM l)
     }
     if (message == WM_TIMER)
     {
+        if(!connected&&!connecting)refreshFrameRates(true);
         if (connected)
         {
 #ifdef ARCSEC_DEVELOPMENT_UI
@@ -355,7 +310,6 @@ LRESULT Launcher::message(UINT message, WPARAM w, LPARAM l)
     }
     if (message == WM_DESTROY)
     {
-        folderDrop.reset();
         KillTimer(window, 1);
         PostQuitMessage(0);
         return 0;

@@ -19,7 +19,6 @@ class MacExport
         std::function<void()> ended;
     };
     MacExport(HWND video, std::wstring offer, Events events);
-    MacExport(HWND video, std::vector<FileEntry> entries, Events events);
     ~MacExport();
     bool dragging() const
     {
@@ -31,7 +30,7 @@ class MacExport
     }
 
   private:
-    void run(std::wstring, std::vector<FileEntry>, std::stop_token);
+    void run(std::wstring, std::stop_token);
     void line(std::string);
     void release();
     void report();

@@ -184,7 +184,7 @@ int runDragWorker()
             if (size < 0 || size > 2ull * 1024 * 1024 * 1024)
                 throw std::runtime_error("Invalid dragged file size");
             entries.push_back({item.at(L"name").text(), item.at(L"path").text(),
-                               item.at(L"directory").boolean(), item.at(L"exported").boolean(),
+                               item.at(L"directory").boolean(),
                                static_cast<uint64_t>(size)});
         }
         auto cache = std::make_shared<DragCache>(

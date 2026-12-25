@@ -22,6 +22,9 @@ class PerformanceView
         uint64_t at = 0;
         std::array<float, 7> median{}, tail{};
         float clientCpu = 0, hostCpu = 0, uiCpu = 0, fps = 0, rtt = 0;
+        float receiveMbps = 0, sendMbps = 0;
+        uint64_t retransmits = 0, expired = 0, pending = 0, receivedBytes = 0, sentBytes = 0;
+        bool udp = false;
         unsigned hostSkipped = 0, clientSkipped = 0;
         bool host = false, fresh = false;
     };
@@ -35,5 +38,6 @@ class PerformanceView
     std::deque<Sample> history;
     ULONGLONG lastSample = 0;
     uint64_t uiAt = 0, uiTicks = 0;
+    uint64_t networkAt = 0, networkReceived = 0, networkSent = 0;
 };
 } // namespace arcsec

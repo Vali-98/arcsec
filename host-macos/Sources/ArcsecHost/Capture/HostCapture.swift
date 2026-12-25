@@ -28,6 +28,7 @@ extension Host {
                 CVPixelBufferUnlockBaseAddress(image, .readOnly)
             }
         }
+        capturedFrames += 1
         latestCapture = image
         let displayed = (attachments.first?[.displayTime] as? NSNumber)?.uint64Value
         let captureTime = displayed.map { CMTimeConvertScale(CMClockMakeHostTimeFromSystemUnits($0), timescale: 1_000_000_000, method: .default).value }
@@ -60,7 +61,9 @@ extension Host {
             log("Capture display \(display.displayID): \(display.width)x\(display.height)")
             let config = SCStreamConfiguration()
             config.width = width; config.height = height
-            config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+            // The session display already fixes the refresh rate. A second
+            // interval throttle can skip refreshes around scheduling boundaries.
+            config.minimumFrameInterval = .zero
             config.queueDepth = 3
             config.pixelFormat = captureNV12 ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA
             // Preserve desktop sRGB tone values. Rec.709 shares primaries with
@@ -74,6 +77,6 @@ extension Host {
             let accepted=queue.sync { () -> Bool in guard lifecycleEpoch==epoch && !stoppingHost else{return false};stream=capture;return true }
             if !accepted {throw CancellationError()}
             try await capture.startCapture()
-            log("Desktop capture started: \(width)x\(height) at up to 60 fps")
+            log("Desktop capture started: \(width)x\(height) at up to \(frameRate) fps")
     }
 }

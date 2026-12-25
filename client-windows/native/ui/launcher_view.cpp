@@ -123,13 +123,15 @@ void Launcher::draw(Canvas &c, float w, float h)
         c.text(L"Version 0.1.0 alpha", {x, y + 50, 300, 24}, 12, theme::muted);
         return;
     }
-    float cardHeight = advanced && !connected ? 416.f : 92.f;
+    float cardHeight = advanced && !connected ? 496.f : 92.f;
     c.box({x, y, cardWidth, cardHeight}, theme::surface, 12);
-    hits.push_back({expand, {x + 12, y + 10, cardWidth - 170, 70}, L"Connection settings"});
+    if (!connected)
+        hits.push_back({expand, {x + 12, y + 10, cardWidth - 170, 70}, L"Connection settings"});
     c.box({x + 22, y + 23, 46, 46}, 0x272e38, 10);
     c.icon(L"computer", {x + 31, y + 32, 28, 28}, 0xc2cedf);
     c.text(settings.name, {x + 84, y + 19, cardWidth - 270, 52}, 19, theme::text, true);
-    c.icon(L"chevron", {right - 186, y + 34, 18, 18});
+    if (!connected)
+        c.icon(L"chevron", {right - 186, y + 34, 18, 18});
     if (connected)
         button(c, connectAction, L"Disconnect", {right - 152, y + 26, 130, 40}, true);
     else if (connecting)
@@ -153,8 +155,10 @@ void Launcher::draw(Canvas &c, float w, float h)
             c.text(L"Keep host resolution", {x + 22, y + 269, 280, 36});
             c.text(L"10 Mbps", {x + 32 + (cardWidth - 44) / 2, y + 269, 150, 36});
         }
-        checkbox(c, fullscreenOption, L"Start fullscreen", settings.stream.fullscreen, x + 22, y + 324);
-        checkbox(c, swapOption, L"Swap Command and Control", settings.stream.swap, x + 22, y + 366);
+        c.text(L"FRAME RATE",{x+22,y+315,cardWidth-44,22},11,theme::muted,true);
+        if(fixture)c.text(L"90 FPS",{x+22,y+342,220,36});
+        checkbox(c, fullscreenOption, L"Start fullscreen", settings.stream.fullscreen, x + 22, y + 404);
+        checkbox(c, swapOption, L"Swap Command and Control", settings.stream.swap, x + 22, y + 446);
     }
     y += cardHeight + 20;
     if (pairing && !connected)
@@ -166,7 +170,7 @@ void Launcher::draw(Canvas &c, float w, float h)
         c.text(pairPin.substr(0, 32), {x + 18, y + 68, cardWidth - 36, 22}, 12, theme::muted);
         c.text(pairPin.substr(32), {x + 18, y + 88, cardWidth - 36, 22}, 12, theme::muted);
         c.box({x + 18, y + 125, 200, 34}, 0x121519, 6);
-        button(c, pairAction, fileBusy ? L"Pairing…" : L"Pair", {x + 234, y + 125, 92, 34});
+        button(c, pairAction, pairingBusy ? L"Pairing…" : L"Pair", {x + 234, y + 125, 92, 34});
         y += 198;
     }
     if (!errorMessage.empty())
@@ -188,9 +192,6 @@ void Launcher::draw(Canvas &c, float w, float h)
                {x + 20, y + 18, 220, 32}, 16);
         c.text(std::to_wstring(get(L"ArcsecBitrate")) + L" Mbps", {x + 260, y + 18, 180, 32}, 16);
         c.text(std::to_wstring(get(L"ArcsecRTT")) + L" ms", {right - 170, y + 18, 150, 32}, 16);
-        y += 94;
-        float bottom = std::max(y + 260, h - 28);
-        drawFiles(c, {x, y, cardWidth, bottom - y});
     }
 }
 

@@ -1,6 +1,7 @@
 #include "connection.h"
 #include "tls_channel.h"
 #include "host_status.h"
+#include "datagram_link.h"
 #include <ws2tcpip.h>
 #include <stdexcept>
 #include <string>
@@ -49,16 +50,26 @@ Connection::Connection(const ConnectionOptions& options) {
     std::vector<unsigned char> response; HostStatus status;
     if(!receiveVideo(response) || !readHostStatus(response,status) || status.error)throw std::runtime_error("Host rejected authentication. Pair this device again.");
     hostPerformance=status.message.find("performance-v1")!=std::string::npos;
+    if(options.role==0&&options.datagrams&&options.pairingCode.empty()){
+        sockaddr_storage remote{};int length=sizeof(remote);char address[NI_MAXHOST]{};
+        if(getpeername(socket,reinterpret_cast<sockaddr*>(&remote),&length)||getnameinfo(reinterpret_cast<sockaddr*>(&remote),length,address,sizeof(address),nullptr,0,NI_NUMERICHOST))throw std::runtime_error("Cannot inspect streaming peer");
+        udp=std::make_unique<DatagramLink>(address,status.message,12);
+        controlThread=std::thread([this]{try{std::vector<unsigned char> packet;while(receiveControl(packet)){udp->injectControl(std::move(packet));packet.clear();}}catch(...){}udp->shutdown("Streaming control connection closed");});
+    }
     } catch(...) {
-        tls.reset(); if(socket!=INVALID_SOCKET)closesocket(socket); WSACleanup(); throw;
+        shutdown();if(controlThread.joinable())controlThread.join();udp.reset();tls.reset(); if(socket!=INVALID_SOCKET)closesocket(socket); WSACleanup(); throw;
     }
 }
-Connection::~Connection() { tls.reset(); closesocket(socket); WSACleanup(); }
-void Connection::shutdown() { ::shutdown(socket, SD_BOTH); }
+Connection::~Connection() { shutdown();if(controlThread.joinable())controlThread.join();udp.reset();tls.reset(); closesocket(socket); WSACleanup(); }
+void Connection::shutdown() { if(udp)udp->shutdown();if(socket!=INVALID_SOCKET)::shutdown(socket, SD_BOTH); }
+std::string Connection::failureReason(){auto reason=udp?udp->error():std::string{};return reason.empty()?"Input connection closed":reason;}
 bool Connection::receive(void* output, size_t size) {
     return tls->receive(output,size);
 }
 bool Connection::receiveVideo(std::vector<unsigned char>& output, uint32_t* bodyReadUs) {
+    return udp?udp->receive(output,bodyReadUs):receiveControl(output,bodyReadUs);
+}
+bool Connection::receiveControl(std::vector<unsigned char>& output, uint32_t* bodyReadUs) {
     uint32_t length;
     if (!receive(&length, sizeof(length))) return false;
     length = ntohl(length);
@@ -70,5 +81,8 @@ bool Connection::receiveVideo(std::vector<unsigned char>& output, uint32_t* body
     return true;
 }
 bool Connection::sendBytes(std::span<const unsigned char> bytes) {
+    if(udp&&bytes.size()==24&&bytes[0]=='A'&&bytes[1]=='R'&&bytes[2]=='C'&&bytes[3]=='I'&&arcsec::udp::read32(bytes,4)!=7)return udp->sendInput(bytes);
+    std::lock_guard lock(sendMutex);
     return tls->send(bytes);
 }
+arcsec::udp::Statistics Connection::datagramStatistics(){return udp?udp->statistics():arcsec::udp::Statistics{};}

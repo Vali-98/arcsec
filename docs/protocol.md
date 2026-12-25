@@ -6,6 +6,10 @@ Unknown/changed fingerprints require verification against the Mac panel. Device
 tokens are random 32-byte values; Windows protects them with DPAPI in its local
 .env, and the Mac stores token hashes in its local .env. There is no runtime SSH.
 
+Streaming requires UDP 47991, with no automatic TCP fallback. The
+[UDP packet design](udp.md) describes session setup, fragmentation, channels,
+deadlines, and recovery. TCP retains setup, status, desktop RPC, and file traffic.
+
 ## Authentication
 
 After TLS, the client sends exactly 64 bytes. Integer fields are big-endian.
@@ -15,14 +19,14 @@ After TLS, the client sends exactly 64 bytes. Integer fields are big-endian.
 | 0 | 4 | ARCA |
 | 4 | 4 | Protocol version 1 |
 | 8 | 4 | Mode: 1 pair, 2 authenticate |
-| 12 | 4 | Role: 0 streaming, 1 shared-folder operations |
+| 12 | 4 | Role: 0 streaming, 1 desktop and file transfers |
 | 16 | 32 | Device token |
 | 48 | 16 | ASCII pairing code, NUL padded; zero for normal authentication |
 
 The server sends a length-framed ARCS acknowledgement or error. Pairing codes
 have eight digits, expire after five minutes, allow five attempts, and are
 single-use. At most eight peers may be connected; only one streaming viewer is
-accepted. Shared-folder connections do not start capture, inject input, or mute
+accepted. File-transfer connections do not start capture, inject input, or mute
 audio. Unauthenticated peers time out after ten seconds.
 
 ## Streaming downstream
@@ -57,7 +61,7 @@ Maximum payload: 16 MiB. The leading bytes distinguish payload types:
   same-host measurements, with no cross-machine clock synchronization.
 
 Video is SDR, BT.709 primaries/matrix, sRGB transfer, limited YCbCr range, and
-full-range RGB presentation. Capture targets up to 60 fps without frame
+full-range RGB presentation. Capture targets the selected frame rate without frame
 reordering. Capture excludes the separately transmitted Mac cursor. Busy frames are skipped before
 encoding, never by deliberately dropping encoded reference pictures. Windows
 requires GPU decoding and uses the same letterbox rectangle for input mapping.
@@ -72,7 +76,9 @@ approximately 3.1 Mbps independently of the video target. No microphone capture.
 Input uses fixed 24-byte packets: six big-endian UInt32 words: ARCI, type, a, b,
 c, d. Configure d is a bitmask: bit 0 matches the host display, bit 1 requests
 ARCP timings. Bit 1 is sent only if the authentication acknowledgement advertises
-`performance-v1`. Other bits must be zero. Reserved words otherwise remain zero,
+`performance-v1`. Bit 2 requires UDP; bit 3 disables host audio capture. Bits 8..23
+select the frame rate (24..1000); zero retains legacy 60 FPS. Other bits must be zero.
+Reserved words otherwise remain zero,
 except direct-drag nonces
 and the four-coordinate drop-target packet described below.
 
@@ -88,25 +94,13 @@ and the four-coordinate drop-target packet described below.
 | 8 bitrate | target Mbps 2..100 | 0 | 0 |
 | 9 ping | client microsecond timestamp (32-bit) | 0 | 0 |
 | 10 input probe | client microsecond timestamp (32-bit) | 0 | 0 |
-| 11 share target | normalized left | normalized top | normalized right |
+| 11 | Reserved (removed) | — | — |
 | 12 direct drag | normalized x | normalized y | move=0/drop=1/cancel=2 |
+| 13 request keyframe | 0 | 0 | 0 |
 
 Type 12 uses d for a nonzero server-issued drag nonce. It affects only the active
 native drag with that nonce, while direct drops are enabled. Consecutive moves
 coalesce; drop and cancel transitions retain their order.
-
-Type 11 uses d for normalized bottom; all four coordinates are 0..65535.
-All zeros hide the target. Otherwise left < right and top < bottom. Coordinates
-map through the video viewport into the captured Mac display. The client sends
-this packet only after a Connected status ending `; drop-target-v1`; older hosts
-never receive it. Focus loss or opening the menu hides the target.
-
-The host registers a non-activating AppKit file-drop destination at that location,
-visible only during a held-button drag. Releasing file URLs there copies regular
-files into ~/arcsec on a worker, never moves originals or overwrites destinations.
-Copies use private staging, a 2 GB limit, and cancellation on disconnect. The
-normal status text `Shared folder: ...` reports completion without file paths.
-Physical Finder drag gestures remain a manual interoperability check.
 
 Configure width/height are both zero for native dimensions, otherwise even,
 within 4096 per dimension and 8,847,360 pixels total. Reconfiguration invalidates
@@ -120,33 +114,33 @@ mouse-up so Finder cannot turn the handoff into a local move. Ordinary physical
 mouse-up inside the Mac keeps its normal drop behaviour.
 The 256-packet queue coalesces consecutive moves and preserves transitions.
 Windows input sending is independent of decoding and presentation. Mac network,
-input injection, and video work use separate queues. Input and media share a
-full-duplex TLS connection, with input upstream and media downstream. Windows
-presents the latest decoded frame on a separate worker; encoded reference
+input injection, and video work use separate queues. Input uses the reliable UDP
+channel independently of video delivery. The initial configure packet uses TLS. Windows
+presents on a separate worker with at most two fresh decoded frames queued;
+stale queued frames are discarded when a newer frame is available. Encoded reference
 pictures are still decoded in order.
 
-## Shared-folder role
+## File-transfer role
 
-After authentication, each role-1 connection performs one operation. It uses the
-same length framing, with an initial JSON request (up to 64 KiB). `path` is a
-relative slash-separated path under ~/arcsec; empty means the root. Absolute
-paths, dot/parent components, symlinks, and internal upload-temp names are rejected.
-An idle file session times out after 30 seconds. File I/O runs off the media queue.
+After authentication, each role-1 connection performs one desktop or file
+transfer operation. A configured stream using the same paired credential is
+required. Requests are length-framed JSON (up to 64 KiB). File paths are
+short-lived capability tokens, optionally followed by a relative path inside
+the offered directory; there is no browsable shared root. Absolute paths,
+dot/parent components, symlinks, and internal staging names are rejected.
+Idle sessions time out after 30 seconds. File I/O runs off the media queue.
 
-- `list`: response `{ok:true,entries:[{name,path,directory,size}]}`. Hidden files
-  and symlinks are omitted. At most 10000 entries/4 MiB response.
-- `mkdir`: creates one directory; response `{ok:true}`.
-- `tree`: recursive folder manifest, including hidden files but excluding
-  internal staging entries. Limited to 10,000 items, 64 levels, and 2 GiB per file.
-- `open-folder`: opens the requested shared directory in Finder on the Mac;
-  response `{ok:true}`. Requires an active stream. Files and paths outside the
-  shared root are rejected. Opening Finder runs on the main actor.
-- `download`: response `{ok:true,size}`, then length-framed binary chunks up to
-  65536 bytes until exactly size bytes have been sent.
-- `upload`: request also includes size (0..2 GiB). Server responds `{ok:true}`;
-  client sends framed binary chunks up to 65536 bytes. After exactly size bytes,
-  the server atomically moves the temporary file and sends `{ok:true}`. Existing
-  files are not overwritten. Disconnect removes incomplete temporary files.
+- `export-tree`: recursive manifest for an offered directory, including hidden
+  files but excluding internal staging entries. Limited to 10,000 items,
+  64 levels, and 2 GiB per file.
+- `export-download`: response `{ok:true,size}`, then length-framed binary chunks
+  up to 65536 bytes until exactly size bytes have been sent.
+- `drop-mkdir`: creates one directory within a native drop's staging area;
+  response `{ok:true}`.
+- `drop-upload`: request also includes size (0..2 GiB). Server responds
+  `{ok:true}`; client sends framed binary chunks up to 65536 bytes. After exactly
+  size bytes, the temporary file is committed and the server sends `{ok:true}`.
+  Existing files are not overwritten. Disconnect removes incomplete uploads.
 
 Errors are JSON `{ok:false,error:"..."}` followed by connection close. Successful
 operations also close the connection. Downloads are staged locally and only

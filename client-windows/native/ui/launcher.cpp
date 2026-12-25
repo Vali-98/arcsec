@@ -24,9 +24,9 @@ Launcher::Launcher(bool sample) : fixture(sample)
 Launcher::~Launcher()
 {
     closing = true;
-    fileThread.request_stop();
-    if (fileThread.joinable())
-        fileThread.join();
+    pairThread.request_stop();
+    if (pairThread.joinable())
+        pairThread.join();
     disconnect();
     if (connectionThread.joinable())
         connectionThread.join();
@@ -63,14 +63,6 @@ HWND Launcher::create(bool background)
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     createFields();
     tray.attach(window);
-    folderDrop = std::make_unique<FolderDropTarget>(
-        window,
-        [this](POINT point) {
-            ScreenToClient(window, &point);
-            return connected && !pageSettings && !pageDevelopment && !fileBusy &&
-                   fileArea.contains(point.x * 96.f / dpi, point.y * 96.f / dpi);
-        },
-        [this](std::vector<std::wstring> paths) { uploadSharedFiles(std::move(paths)); });
     SetTimer(window, 1, 1000, nullptr);
     if (!background)
         ShowWindow(window, SW_SHOW);
