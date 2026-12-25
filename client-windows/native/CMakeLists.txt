@@ -27,6 +27,7 @@ add_executable(ArcsecClient WIN32
     ui/launcher_messages.cpp
     ui/launcher_files.cpp
     ui/launcher_integrations.cpp
+    ui/performance_view.cpp
     ui/stream_view.cpp
     ui/panel_window.cpp
     ui/notifications.cpp
@@ -36,5 +37,8 @@ add_executable(ArcsecClient WIN32
     ../src/app.manifest)
 target_link_libraries(ArcsecClient PRIVATE ArcsecEngine d2d1 dwrite windowscodecs dwmapi comdlg32 advapi32 uxtheme windowsapp urlmon oleaut32)
 target_include_directories(ArcsecClient PRIVATE . ../src)
+if(ARCSEC_DEVELOPMENT_UI)
+    target_compile_definitions(ArcsecClient PRIVATE ARCSEC_DEVELOPMENT_UI=1)
+endif()
 add_dependencies(ArcsecClient ArcsecIcons)
 set_target_properties(ArcsecClient PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}/../build/client")

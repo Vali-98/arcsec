@@ -6,6 +6,7 @@ import VideoToolbox
 struct StreamSettings {
     var width: Int, height: Int, bitrate: Int
     var matchDisplay: Bool
+    var performance: Bool = false
 }
 extension Host {
     func handlePacket(_ data: Data, client: NWConnection) -> Bool {
@@ -27,9 +28,9 @@ extension Host {
         }
         if words[1] == 7 {
             let w = Int(words[2]), h = Int(words[3]), rate = Int(words[4])
-            guard (2...100).contains(rate), words[5] <= 1,
+            guard (2...100).contains(rate), words[5] <= 3,
                   (w == 0 && h == 0) || (w >= 320 && h >= 320 && w <= 4096 && h <= 4096 && w*h <= 8_847_360 && w%2 == 0 && h%2 == 0) else { return false }
-            configureSession(StreamSettings(width: w, height: h, bitrate: rate, matchDisplay: words[5] == 1), client: client)
+            configureSession(StreamSettings(width: w, height: h, bitrate: rate, matchDisplay: words[5] & 1 != 0, performance: words[5] & 2 != 0), client: client)
             return true
         }
         if words[1] == 8 {
@@ -52,6 +53,7 @@ extension Host {
         inputQueue.async{self.input.releaseAll()}; encoderGeneration += 1
         if let encoder { VTCompressionSessionInvalidate(encoder) }
         encoder = nil; busy = false; latestCapture = nil; pendingCapture = nil
+        latestCaptureAt = 0; pendingCaptureAt = 0
         cursorBusy=false;pendingCursor=nil
         let old = stream; stream = nil
         return old
@@ -74,6 +76,7 @@ extension Host {
                 let h = settings.height == 0 ? (mode?.pixelHeight ?? 1080) : settings.height
                 try queue.sync {
                     width = w; height = h; bitrate = settings.bitrate; sequence = 0; forceKey = true
+                    performanceEnabled = settings.performance; performance = FramePerformance(); skipped = 0
                     try createEncoder()
                 }
                 if !testPattern { try await startCapture(displayID: display,epoch:epoch) }
@@ -85,7 +88,7 @@ extension Host {
                     self.configuredConnection = client
                     if !self.testPattern { self.startAudio(client:client) }
                     self.sendStatus(client, message: "Connected: \(w)x\(h), \(self.bitrate) Mbps; drop-target-v1")
-                    if let image = self.latestCapture { self.encode(image) }
+                    if let image = self.latestCapture { self.encode(image, capturedAt: self.latestCaptureAt) }
                     self.drainSettings()
                 }
                 cursor?.stop();let publisher=CursorPublisher();cursor=publisher

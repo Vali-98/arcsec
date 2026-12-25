@@ -13,12 +13,13 @@ class FramePresenter {
 public:
     FramePresenter(Renderer&,HWND,const PlayerOptions&,std::atomic<bool>&,std::atomic<unsigned>&);
     ~FramePresenter();
-    void submit(IMFSample*,unsigned,unsigned);
+    void submit(IMFSample*,unsigned,unsigned,FrameTiming = {});
 private:
-    struct Frame {Microsoft::WRL::ComPtr<IMFSample> sample;unsigned width=0,height=0;};
+    struct Frame {Microsoft::WRL::ComPtr<IMFSample> sample;unsigned width=0,height=0;FrameTiming timing;};
     void run();
     Renderer& renderer;HWND window;PlayerOptions options;
     std::atomic<bool>& stopping;std::atomic<unsigned>& presented;
     std::mutex mutex;std::condition_variable changed;Frame latest;bool quit=false;
+    std::atomic<unsigned> replaced=0;
     std::thread thread;
 };

@@ -29,6 +29,14 @@ starting a stream. Real shell drops, Alt+Tab, and physical output-device changes
 remain manual interoperability checks. Interactive input tests require explicit
 authorization. The Mac's Tools/InputResetTests.swift uses a fake event sink.
 
+`make` builds the client with a Development sidebar page. While connected, it
+graphs the last 60 seconds of host/client timings, process CPU, and presented FPS.
+The timing table shows p50/p95 over the latest 240 presented frames. CPU is measured
+against one logical core, so values can exceed 100%. Decoder output and presentation
+submission timings do not measure GPU completion or display scanout; packet-body
+read time is not one-way network latency. Host timings require the updated host.
+`make dist` omits this page and does not request per-frame timing metadata.
+
 The remaining PowerShell and Mac shell helpers support development SSH deployment,
 keychain signing, and launching. SSH is not required by the installed applications.
 ArcsecHost.app.zip preserves executable permissions; extract it on the Mac.

@@ -74,7 +74,7 @@ extension Host {
                 }
                 guard accepted else { self.queue.async { self.sendStatus(client, message: "Host already has a viewer", error: true) };return }
                 self.inputQueue.async { self.input.releaseAll();self.input.reportPermission() }
-                self.queue.async { self.sendStatus(client, message: "Authenticated") }
+                self.queue.async { self.sendStatus(client, message: "Authenticated; performance-v1") }
                 let input = InputSession(host:self,client:client);self.inputSessions[id]=input;input.start()
             }
         }

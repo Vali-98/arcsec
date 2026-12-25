@@ -53,17 +53,21 @@ void Launcher::draw(Canvas &c, float w, float h)
     c.box({0, 0, rail, h}, theme::rail);
     c.line(rail, 0, rail, h, 0x282c33);
     c.logo({11, 18, 54, 54});
-    for (auto [id, y] : std::vector<std::pair<int, float>>{{connectionNav, 104.f}, {settingsNav, h - 72}})
+    std::vector<std::pair<int, float>> navigation{{connectionNav,104.f},{settingsNav,h-72}};
+#ifdef ARCSEC_DEVELOPMENT_UI
+    navigation.emplace_back(developmentNav,h-132);
+#endif
+    for (auto [id, y] : navigation)
     {
         Rect r{14, y, 48, 48};
-        hits.push_back({id, r, id == connectionNav ? L"Connection" : L"Settings"});
-        if ((id == connectionNav && !pageSettings) || (id == settingsNav && pageSettings) || hovered == id)
+        hits.push_back({id, r, id == connectionNav ? L"Connection" : id==developmentNav ? L"Development" : L"Settings"});
+        if ((id == connectionNav && !pageSettings && !pageDevelopment) || (id == settingsNav && pageSettings) || (id==developmentNav && pageDevelopment) || hovered == id)
             c.box(r, 0x253541, 9);
-        c.icon(id == connectionNav ? L"computer" : L"settings", {27, y + 13, 22, 22}, 0xb7c8db);
+        c.icon(id == connectionNav ? L"computer" : id==developmentNav ? L"performance" : L"settings", {27, y + 13, 22, 22}, 0xb7c8db);
     }
     float x = rail + margin, right = w - margin, cardWidth = right - x;
-    c.text(pageSettings ? L"Settings" : L"Connection", {x, 25, cardWidth, 42}, 27, theme::text, true);
-    if (!pageSettings && !connected)
+    c.text(pageDevelopment ? L"Development" : pageSettings ? L"Settings" : L"Connection", {x, 25, cardWidth, 42}, 27, theme::text, true);
+    if (!pageSettings && !pageDevelopment && !connected)
     {
         Rect refresh{x + 160, 34, 28, 28};
         hits.push_back({refreshConnection, refresh, L"Refresh connection"});
@@ -78,6 +82,9 @@ void Launcher::draw(Canvas &c, float w, float h)
         c.icon(L"close", {right - 25, 36, 20, 20}, theme::text);
     }
     float y = 91 - scroll;
+#ifdef ARCSEC_DEVELOPMENT_UI
+    if(pageDevelopment){c.pushClip({x,80,cardWidth,h-80});performanceView.draw(c,{x,y,cardWidth,h-y},connected||fixture);c.popClip();return;}
+#endif
     if (pageSettings)
     {
         c.box({x, y, cardWidth, 138}, theme::surface, 12);

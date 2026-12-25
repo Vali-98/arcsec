@@ -59,7 +59,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         if (snapshot)
         {
             launcher.snapshot(args[2], count >= 5 && args[4] == L"settings",
-                              count >= 5 && args[4] == L"advanced");
+                              count >= 5 && args[4] == L"advanced", count >= 5 && args[4] == L"development");
             return 0;
         }
         auto window = launcher.create(background);

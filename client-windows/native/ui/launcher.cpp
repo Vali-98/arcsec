@@ -67,7 +67,7 @@ HWND Launcher::create(bool background)
         window,
         [this](POINT point) {
             ScreenToClient(window, &point);
-            return connected && !pageSettings && !fileBusy &&
+            return connected && !pageSettings && !pageDevelopment && !fileBusy &&
                    fileArea.contains(point.x * 96.f / dpi, point.y * 96.f / dpi);
         },
         [this](std::vector<std::wstring> paths) { uploadSharedFiles(std::move(paths)); });
@@ -90,9 +90,15 @@ int Launcher::run()
     }
     return static_cast<int>(value.wParam);
 }
-void Launcher::snapshot(const std::wstring &path, bool settingsPage, bool expanded)
+void Launcher::snapshot(const std::wstring &path, bool settingsPage, bool expanded, bool development)
 {
     pageSettings = settingsPage;
+#ifdef ARCSEC_DEVELOPMENT_UI
+    pageDevelopment = development;
+    if(development)performanceView.fixture();
+#else
+    (void)development;
+#endif
     advanced = expanded;
     available = true;
     canvas.snapshot(path, 1050, 740, [&](Canvas &drawing) { draw(drawing, 1050, 740); });

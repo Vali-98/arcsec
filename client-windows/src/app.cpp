@@ -88,8 +88,11 @@ void receiveVideo(HWND window, const Options& options, std::atomic<int>& result)
                 if (!record) throw std::runtime_error("Cannot open recording file");
             }
             std::vector<unsigned char> bytes;
+            HostFrameTiming hostTiming;
             while (!stopping) {
-                if (!connection->receiveVideo(bytes)) { if (!stopping) throw std::runtime_error("Stream disconnected"); break; }
+                uint32_t bodyReadUs=0;
+                if (!connection->receiveVideo(bytes,options.player.performance?&bodyReadUs:nullptr)) { if (!stopping) throw std::runtime_error("Stream disconnected"); break; }
+                if(readFrameTiming(bytes,hostTiming))continue;
                 unsigned audioRate=0,audioFrames=0;
                 if(audioPacket(bytes,audioRate,audioFrames)){if(!options.noAudio)audio.push(bytes,audioRate,audioFrames);continue;}
                 unsigned cw=0,ch=0,cx=0,cy=0;
@@ -119,7 +122,8 @@ void receiveVideo(HWND window, const Options& options, std::atomic<int>& result)
                     record.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
                     if (!record) throw std::runtime_error("Cannot write recording");
                 }
-                player.push(bytes);
+                FrameTiming timing;timing.host=hostTiming;timing.read=bodyReadUs;
+                player.push(bytes,timing);hostTiming={};
             }
         }
     } catch (const std::exception& error) { std::fprintf(stderr, "ERROR: %s\n", error.what()); fflush(stderr); result = 1; }
@@ -165,7 +169,7 @@ int arcsecStreamMain(int argc, char** argv) {
             }
         });
         inputSender = &sender;
-        sender.post({InputKind::configure, options.width, options.height, options.bitrate, options.width ? 1u : 0u});
+        sender.post({InputKind::configure, options.width, options.height, options.bitrate, (options.width ? 1u : 0u) | (options.player.performance && channel.performanceSupported() ? 2u : 0u)});
         InputController controller(window, sender, options.swapCommandControl); input = &controller;
         std::thread worker([&] { receiveVideo(window, options, result); });
         MSG message{};

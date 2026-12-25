@@ -15,9 +15,12 @@ namespace arcsec
 using namespace launcher_detail;
 void Launcher::click(int id)
 {
-    if (id == connectionNav || id == settingsNav)
+    if (id == connectionNav || id == settingsNav || id == developmentNav)
     {
         pageSettings = id == settingsNav;
+#ifdef ARCSEC_DEVELOPMENT_UI
+        pageDevelopment = id == developmentNav;
+#endif
         scroll = 0;
         layout();
     }
@@ -281,7 +284,7 @@ LRESULT Launcher::message(UINT message, WPARAM w, LPARAM l)
     {
         POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         ScreenToClient(window, &point);
-        if (connected && !pageSettings && fileArea.contains(point.x * 96.f / dpi, point.y * 96.f / dpi))
+        if (connected && !pageSettings && !pageDevelopment && fileArea.contains(point.x * 96.f / dpi, point.y * 96.f / dpi))
         {
             fileScroll = std::clamp(
                 fileScroll - GET_WHEEL_DELTA_WPARAM(w) / 3.f, 0.f,
@@ -290,7 +293,8 @@ LRESULT Launcher::message(UINT message, WPARAM w, LPARAM l)
         }
         else
         {
-            scroll = std::clamp(scroll - GET_WHEEL_DELTA_WPARAM(w) / 3.f, 0.f, pageSettings ? 180.f : 120.f);
+            float maximum = pageDevelopment ? std::max(0.f, 870.f-height) : pageSettings ? 180.f : 120.f;
+            scroll = std::clamp(scroll - GET_WHEEL_DELTA_WPARAM(w) / 3.f, 0.f, maximum);
             layout();
         }
         return 0;
@@ -316,6 +320,9 @@ LRESULT Launcher::message(UINT message, WPARAM w, LPARAM l)
     {
         if (connected)
         {
+#ifdef ARCSEC_DEVELOPMENT_UI
+            performanceView.sample(video);
+#endif
             InvalidateRect(window, nullptr, FALSE);
         }
         else if (!connecting && GetTickCount64() % 5000 < 1100)

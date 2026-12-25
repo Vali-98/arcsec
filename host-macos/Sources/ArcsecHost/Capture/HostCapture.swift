@@ -29,7 +29,10 @@ extension Host {
             }
         }
         latestCapture = image
-        encode(image)
+        let displayed = (attachments.first?[.displayTime] as? NSNumber)?.uint64Value
+        let captureTime = displayed.map { CMTimeConvertScale(CMClockMakeHostTimeFromSystemUnits($0), timescale: 1_000_000_000, method: .default).value }
+        latestCaptureAt = captureTime.flatMap { $0 > 0 ? UInt64($0) : nil } ?? FramePerformance.now()
+        encode(image, capturedAt: latestCaptureAt)
     }
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         queue.async { [weak self] in

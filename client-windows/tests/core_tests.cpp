@@ -11,6 +11,7 @@
 #include "../src/audio/audio_packet.h"
 #include "../src/input/remote_cursor.h"
 #include "../src/input/cursor_size.h"
+#include "../src/video/performance.h"
 void require(bool result,const char* label) { if (!result) throw std::runtime_error(label); }
 int main() {
     try {
@@ -55,6 +56,17 @@ int main() {
         HostStatus status;
         require(readHostStatus(body,status) && status.width==2560 && status.height==1440 && status.bitrate==20 && status.message=="OK","Host acknowledgement parsing");
         require(!readHostStatus({0,0,0,1,9},status),"Video packet must not be consumed as status");
+        std::vector<unsigned char> timingPacket;
+        for(uint32_t value:{0x41524350u,1u,1200u,2300u,40u,7u,125u,0u})
+            for(int byte=3;byte>=0;--byte)timingPacket.push_back(static_cast<unsigned char>(value>>(byte*8)));
+        HostFrameTiming frameTiming;
+        require(readFrameTiming(timingPacket,frameTiming)&&frameTiming.valid&&frameTiming.capture==1200&&frameTiming.encode==2300&&frameTiming.packetize==40&&frameTiming.skipped==7&&frameTiming.cpu==125,"Frame timing wire units and fields");
+        require(!readFrameTiming(body,frameTiming),"Status packets must remain distinct from timing metadata");
+        auto rejected=[&](std::vector<unsigned char> value){try{readFrameTiming(value,frameTiming);}catch(const std::runtime_error&){return true;}return false;};
+        auto truncated=timingPacket;truncated.pop_back();require(rejected(truncated),"Reject truncated timing records");
+        auto unknown=timingPacket;unknown[7]=2;require(rejected(unknown),"Reject unsupported timing versions");
+        auto reserved=timingPacket;reserved.back()=1;require(rejected(reserved),"Reject nonzero reserved timing fields");
+        require(timingPercentile({},95)==0&&timingPercentile({70},95)==70&&timingPercentile({10,40,20,30},50)==20&&timingPercentile({10,40,20,30},95)==40,"Timing percentiles must use bounded nearest ranks");
         body[7]=5;require(readHostStatus(body,status)&&status.kind==5&&!status.error,"Desktop events need distinct non-media framing");
         auto drag=InputPacket{InputKind::desktopDrag,65535,123,2,0xFEDCBA98}.bytes();
         require(drag[7]==12&&drag[8]==0&&drag[10]==255&&drag[11]==255&&drag[19]==2&&drag[20]==0xFE&&drag[23]==0x98,"Native drag phases and nonces must preserve wire order");

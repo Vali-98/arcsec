@@ -11,6 +11,7 @@
 #include <d3d10.h>
 #include <dxgi.h>
 #include <dxgi1_2.h>
+#include <dxgi1_3.h>
 #include <wrl/client.h>
 #include <atomic>
 #include <chrono>
@@ -31,6 +32,8 @@ struct Renderer::Impl {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGISwapChain> swap;
+    HANDLE frameReady = nullptr;
+    bool slotAvailable = false;
     ComPtr<ID3D11VideoDevice> video;
     ComPtr<ID3D11VideoContext> videoContext;
     ComPtr<ID3D11VideoProcessorEnumerator> enumerator;
@@ -43,6 +46,7 @@ struct Renderer::Impl {
         desc.SampleDesc.Count = 1; desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         desc.BufferCount = 2; desc.OutputWindow = hwnd; desc.Windowed = TRUE;
         desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         D3D_FEATURE_LEVEL level;
         check(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
             D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
@@ -53,6 +57,11 @@ struct Renderer::Impl {
         check(device.As(&video), "Video device");
         ComPtr<IDXGIDevice1> dxgi;
         if (SUCCEEDED(device.As(&dxgi))) check(dxgi->SetMaximumFrameLatency(1), "Set presentation queue depth");
+        ComPtr<IDXGISwapChain2> swap2;
+        check(swap.As(&swap2),"Waitable swap chain");
+        check(swap2->SetMaximumFrameLatency(1),"Set swap chain latency");
+        frameReady=swap2->GetFrameLatencyWaitableObject();
+        if(!frameReady)throw std::runtime_error("Presentation readiness is unavailable");
         check(context.As(&videoContext), "Video context");
         clearToBlack(true);
     }
@@ -70,6 +79,7 @@ struct Renderer::Impl {
     ~Impl() {
         // Teardown cannot throw, including when its child HWND has just closed.
         if(IsWindow(window))try{clearToBlack(true);}catch(...){}
+        if(frameReady)CloseHandle(frameReady);
     }
     void save(ID3D11Texture2D* texture, const std::string& snapshot) {
         D3D11_TEXTURE2D_DESC desc{}; texture->GetDesc(&desc);
@@ -99,7 +109,7 @@ struct Renderer::Impl {
         UINT w = static_cast<UINT>(rect.right), h = static_cast<UINT>(rect.bottom);
         if (!w || !h || IsIconic(window)) return false;
         if (w != outWidth || h != outHeight) {
-            check(swap->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0), "resize swapchain");
+            check(swap->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT), "resize swapchain");
             outWidth = w; outHeight = h; processor.Reset(); enumerator.Reset();
         }
         if (!processor) {
@@ -142,6 +152,7 @@ struct Renderer::Impl {
         check(videoContext->VideoProcessorBlt(processor.Get(), output.Get(), 0, 1, &stream), "GPU video conversion");
         if (!snapshot.empty()) save(back.Get(), snapshot);
         check(swap->Present(0, 0), "present");
+        slotAvailable = false;
         return true;
     }
 };
@@ -149,4 +160,11 @@ Renderer::Renderer(HWND window) : impl(std::make_unique<Impl>(window)) {}
 Renderer::~Renderer() = default;
 ID3D11Device* Renderer::device() const { return impl->device.Get(); }
 void Renderer::resetFormat() { impl->processor.Reset(); impl->enumerator.Reset(); }
+bool Renderer::waitForFrame(DWORD timeout) {
+    if(impl->slotAvailable)return true;
+    auto result=WaitForSingleObject(impl->frameReady,timeout);
+    if(result==WAIT_FAILED)throw std::runtime_error("Presentation wait failed");
+    if(result==WAIT_OBJECT_0)impl->slotAvailable=true;
+    return result==WAIT_OBJECT_0;
+}
 bool Renderer::render(IMFSample* sample, unsigned width, unsigned height, const std::string& snapshot) { return impl->render(sample, width, height, snapshot); }

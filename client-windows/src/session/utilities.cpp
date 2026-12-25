@@ -26,9 +26,10 @@ int runUtility(Options options) {
     unsigned frames=0,audioBlocks=0,cursors=0; std::vector<DWORD> pings,inputDelays;
     auto started=std::chrono::steady_clock::now();
     InputSender sender(channel,[&]{channel.shutdown();});
-    sender.post({InputKind::configure,options.width,options.height,options.bitrate,options.width?1u:0u});
+    sender.post({InputKind::configure,options.width,options.height,options.bitrate,(options.width?1u:0u)|(options.player.performance&&channel.performanceSupported()?2u:0u)});
     std::vector<unsigned char> packet;
     while(channel.receiveVideo(packet)) {
+        HostFrameTiming timing;if(readFrameTiming(packet,timing))continue;
         unsigned rate=0,audioFrames=0;
         unsigned cw=0,ch=0,cx=0,cy=0;
         if(cursorPacket(packet,cw,ch,cx,cy)){++cursors;}

@@ -42,6 +42,10 @@ final class Host: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
     var busy = false
     var latestCapture: CVPixelBuffer?
     var pendingCapture: CVPixelBuffer?
+    var latestCaptureAt: UInt64 = 0
+    var pendingCaptureAt: UInt64 = 0
+    var performanceEnabled = false
+    var performance = FramePerformance()
     var cursor:CursorPublisher?
     @MainActor var capturedDisplay:CGDirectDisplayID=0
     var cursorBusy=false

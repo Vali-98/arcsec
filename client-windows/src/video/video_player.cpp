@@ -19,6 +19,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <deque>
 #include "video_player.h"
 #include "renderer.h"
 #include "frame_presenter.h"
@@ -38,6 +39,7 @@ struct VideoPlayer::Impl {
     std::unique_ptr<FramePresenter> presenter;
     UINT width = 1920, height = 1080;
     LONGLONG inputCount = 0;
+    std::deque<std::pair<LONGLONG,FrameTiming>> timings;
     unsigned frames = 0;
     std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
 public:
@@ -89,17 +91,20 @@ public:
             }
         }
     }
-    void push(const std::vector<BYTE>& bytes) {
+    void push(const std::vector<BYTE>& bytes, FrameTiming timing) {
+        if(options.performance)timing.inputAt=performanceNow();
         ComPtr<IMFSample> sample; ComPtr<IMFMediaBuffer> buffer;
         check(MFCreateSample(&sample), "create input sample");
         check(MFCreateMemoryBuffer(static_cast<DWORD>(bytes.size()), &buffer), "input buffer");
         BYTE* data; check(buffer->Lock(&data, nullptr, nullptr), "input lock");
         memcpy(data, bytes.data(), bytes.size()); buffer->Unlock();
         buffer->SetCurrentLength(static_cast<DWORD>(bytes.size())); sample->AddBuffer(buffer.Get());
-        sample->SetSampleTime(inputCount++ * 10'000'000 / 60); sample->SetSampleDuration(10'000'000 / 60);
+        auto timestamp=inputCount++ * 10'000'000 / 60;
+        sample->SetSampleTime(timestamp); sample->SetSampleDuration(10'000'000 / 60);
         HRESULT hr = decoder->ProcessInput(0, sample.Get(), 0);
         if (hr == MF_E_NOTACCEPTING) { drain(); hr = decoder->ProcessInput(0, sample.Get(), 0); }
         check(hr, "decode input");
+        if(options.performance){if(timings.size()==128)timings.pop_front();timings.emplace_back(timestamp,timing);}
         drain();
     }
     void drain() {
@@ -121,7 +126,18 @@ public:
             if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) return;
             if (hr == MF_E_TRANSFORM_STREAM_CHANGE) { setOutput(); continue; }
             check(hr, "decode output");
-            if (output.pSample) presenter->submit(output.pSample,width,height);
+            if (output.pSample) {
+                FrameTiming timing;
+                if(options.performance){
+                    LONGLONG timestamp=0;
+                    if(SUCCEEDED(output.pSample->GetSampleTime(&timestamp))){
+                        while(!timings.empty()&&timings.front().first<timestamp)timings.pop_front();
+                        if(!timings.empty()&&timings.front().first==timestamp){timing=timings.front().second;timings.pop_front();}
+                    }
+                    timing.outputAt=performanceNow();if(!timing.inputAt)timing.inputAt=timing.outputAt;
+                }
+                presenter->submit(output.pSample,width,height,timing);
+            }
             if (stopping) return;
         }
     }
@@ -131,4 +147,4 @@ public:
 
 VideoPlayer::VideoPlayer(HWND window, PlayerOptions options, std::atomic<bool>& stopping, std::atomic<unsigned>& frames) : impl(std::make_unique<Impl>(window, std::move(options), stopping, frames)) {}
 VideoPlayer::~VideoPlayer() = default;
-void VideoPlayer::push(const std::vector<BYTE>& bytes) { impl->push(bytes); }
+void VideoPlayer::push(const std::vector<BYTE>& bytes, FrameTiming timing) { impl->push(bytes,timing); }

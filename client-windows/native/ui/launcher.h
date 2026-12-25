@@ -12,6 +12,7 @@
 #include "services/mac_export.h"
 #include "services/switcher.h"
 #include "stream_view.h"
+#include "performance_view.h"
 #include <atomic>
 #include <memory>
 #include <thread>
@@ -25,7 +26,7 @@ class Launcher
     explicit Launcher(bool fixture = false);
     ~Launcher();
     HWND create(bool background = false);
-    void snapshot(const std::wstring &path, bool settingsPage = false, bool advanced = false);
+    void snapshot(const std::wstring &path, bool settingsPage = false, bool advanced = false, bool development = false);
     int run();
 
   private:
@@ -95,6 +96,7 @@ class Launcher
     void uploadSharedFiles(std::vector<std::wstring> paths);
     Settings settings;
     Canvas canvas;
+    PerformanceView performanceView;
     Tray tray;
     ComPtr<ID2D1HwndRenderTarget> target;
     HWND window = nullptr, pending = nullptr, video = nullptr;
@@ -123,7 +125,7 @@ class Launcher
     uint64_t copiedBytes = 0, totalBytes = 0;
     float fileScroll = 0;
     std::atomic<bool> closing = false, probing = false;
-    bool fixture = false, pageSettings = false, advanced = false, available = false, connecting = false,
+    bool fixture = false, pageSettings = false, pageDevelopment = false, advanced = false, available = false, connecting = false,
          connected = false, menu = false, fullscreen = false, exitRequested = false;
     int hovered = 0;
     float width = 1050, height = 740, scroll = 0;

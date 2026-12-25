@@ -62,6 +62,7 @@ void Launcher::connect()
     connecting = true;
     hideAfterDisconnect = false;
     disconnectRequested = false;
+    performanceView.reset();
     available = false;
     if (connectionThread.joinable())
         connectionThread.join();
@@ -107,6 +108,9 @@ void Launcher::connect()
             break;
         }
         args.insert(args.end(), {L"--width", std::to_wstring(vw), L"--height", std::to_wstring(vh)});
+#ifdef ARCSEC_DEVELOPMENT_UI
+        args.push_back(L"--performance");
+#endif
         stream = std::make_unique<Process>();
         stream->start(args, [this](std::string line) { post({Event::line, std::move(line), 0}); });
         stream->closeInput();

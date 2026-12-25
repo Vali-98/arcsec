@@ -66,7 +66,7 @@ void Launcher::createFields()
 void Launcher::showFields(bool visible)
 {
     for (auto [id, field] : fields)
-        ShowWindow(field, (id == pairField ? (pairing && !pageSettings && !connected) : visible) ? SW_SHOWNA
+        ShowWindow(field, (id == pairField ? (pairing && !pageSettings && !pageDevelopment && !connected) : visible) ? SW_SHOWNA
                                                                                                  : SW_HIDE);
 }
 void Launcher::updateFieldFont()
@@ -118,7 +118,7 @@ void Launcher::layout()
                      static_cast<int>(r.w * scale), static_cast<int>(r.h * scale),
                      SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    showFields(advanced && !pageSettings && !connected);
+    showFields(advanced && !pageSettings && !pageDevelopment && !connected);
     InvalidateRect(window, nullptr, FALSE);
 }
 void Launcher::saveForm()

@@ -11,15 +11,16 @@ function Invoke-Tool([string]$Name,[string[]]$Arguments) {
     & $Name @Arguments
     if($LASTEXITCODE -ne 0){throw "$Name failed with exit code $LASTEXITCODE"}
 }
-function Configure-Client {
-    Invoke-Tool cmake @('-S','client-windows','-B','build/windows','-G','Visual Studio 17 2022','-A','x64')
+function Configure-Client([bool]$Distribution=$false) {
+    $development=if($Distribution){'OFF'}else{'ON'}
+    Invoke-Tool cmake @('-S','client-windows','-B','build/windows','-G','Visual Studio 17 2022','-A','x64',"-DARCSEC_DEVELOPMENT_UI=$development")
 }
 function Build-Assets {
     Configure-Client
     Invoke-Tool cmake @('--build','build/windows','--config','Release','--target','ArcsecIcons')
 }
-function Build-Client {
-    Configure-Client
+function Build-Client([bool]$Distribution=$false) {
+    Configure-Client $Distribution
     Invoke-Tool cmake @('--build','build/windows','--config','Release','--target','ArcsecClient')
 }
 function Publish-Client {
@@ -74,7 +75,7 @@ try {
             Invoke-Tool ctest @('--test-dir','build/windows','-C','Release','--output-on-failure')
         }
         dist {
-            Build-Client
+            Build-Client $true
             Publish-Client
             & "$PSScriptRoot/build-host.ps1"
             $mac=Resolve-ArcsecDevelopmentMac ''

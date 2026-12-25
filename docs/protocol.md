@@ -48,6 +48,14 @@ Maximum payload: 16 MiB. The leading bytes distinguish payload types:
   by premultiplied BGRA pixels. Dimensions are 1..256, with the hotspot inside
   the image. Windows positions the received Mac cursor locally.
 
+- ARCP (opt-in diagnostics): eight UInt32 words: magic, version=1, capture age,
+  encoder duration, packetization duration, skipped-capture count, host CPU,
+  reserved=0. Times are microseconds; CPU is tenths of a percent of one logical
+  core. This packet immediately precedes its H.264 access unit within the same
+  send. Capture age runs from ScreenCaptureKit display time to encoder submission;
+  encode time ends when its callback is processed on the video queue. These are
+  same-host measurements, with no cross-machine clock synchronization.
+
 Video is SDR, BT.709 primaries/matrix, sRGB transfer, limited YCbCr range, and
 full-range RGB presentation. Capture targets up to 60 fps without frame
 reordering. Capture excludes the separately transmitted Mac cursor. Busy frames are skipped before
@@ -62,7 +70,10 @@ approximately 3.1 Mbps independently of the video target. No microphone capture.
 ## Streaming upstream input
 
 Input uses fixed 24-byte packets: six big-endian UInt32 words: ARCI, type, a, b,
-c, d. Reserved words must be zero except configure d=1 for display matching
+c, d. Configure d is a bitmask: bit 0 matches the host display, bit 1 requests
+ARCP timings. Bit 1 is sent only if the authentication acknowledgement advertises
+`performance-v1`. Other bits must be zero. Reserved words otherwise remain zero,
+except direct-drag nonces
 and the four-coordinate drop-target packet described below.
 
 | Type | a | b | c |

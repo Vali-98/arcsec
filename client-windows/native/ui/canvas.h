@@ -41,6 +41,8 @@ class Canvas
         return d2d.Get();
     }
     void clear(unsigned rgb);
+    void pushClip(Rect rect);
+    void popClip();
     void box(Rect rect, unsigned rgb, float radius = 0, float alpha = 1);
     void outline(Rect rect, unsigned rgb, float radius = 0, float stroke = 1);
     void line(float x, float y, float x2, float y2, unsigned rgb, float stroke = 1);

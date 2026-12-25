@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(ArcsecClient LANGUAGES CXX RC)
+option(ARCSEC_DEVELOPMENT_UI "Include development graphs and diagnostics" OFF)
 set(ARCSEC_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../build/assets/arcsec.ico")
 configure_file(src/app.rc.in "${CMAKE_CURRENT_BINARY_DIR}/app.rc" @ONLY)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -26,6 +27,7 @@ add_library(ArcsecEngine STATIC
     src/audio/audio_player.cpp
     src/video/video_player.cpp
     src/video/frame_presenter.cpp
+    src/video/performance.cpp
     src/video/renderer.cpp
     src/transport/connection.cpp
     src/transport/tls_channel.cpp
@@ -53,7 +55,7 @@ if(BUILD_TESTING)
     target_compile_options(ArcsecCursorTests PRIVATE /W4 /EHsc /utf-8)
     target_link_libraries(ArcsecCursorTests PRIVATE user32 gdi32)
     add_test(NAME ArcsecCursorTests COMMAND ArcsecCursorTests)
-    add_executable(ArcsecCoreTests tests/core_tests.cpp src/input/keyboard_map.cpp src/input/input_sender.cpp src/transport/connection.cpp src/transport/tls_channel.cpp src/transport/host_status.cpp)
+    add_executable(ArcsecCoreTests tests/core_tests.cpp src/input/keyboard_map.cpp src/input/input_sender.cpp src/transport/connection.cpp src/transport/tls_channel.cpp src/transport/host_status.cpp src/video/performance.cpp)
     target_compile_features(ArcsecCoreTests PRIVATE cxx_std_20)
     target_compile_definitions(ArcsecCoreTests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(ArcsecCoreTests PRIVATE /W4 /EHsc /utf-8)

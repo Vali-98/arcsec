@@ -27,11 +27,13 @@ public:
     ~Connection();
     Connection(const Connection&) = delete;
     Connection& operator=(const Connection&) = delete;
-    bool receiveVideo(std::vector<unsigned char>&);
+    bool receiveVideo(std::vector<unsigned char>&, uint32_t* bodyReadUs = nullptr);
     bool sendBytes(std::span<const unsigned char>);
     void shutdown();
+    bool performanceSupported() const { return hostPerformance; }
 private:
     bool receive(void*, size_t);
     SOCKET socket = INVALID_SOCKET;
+    bool hostPerformance = false;
     std::unique_ptr<TlsChannel> tls;
 };

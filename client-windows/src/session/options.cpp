@@ -28,6 +28,7 @@ Options parseOptions(int argc,char** argv) {
         else if(arg=="--parent" && i+1<argc)result.parentWindow=std::stoull(argv[++i],nullptr,0);
         else if(arg=="--hidden")result.hidden=true;
         else if(arg=="--no-audio")result.noAudio=true;
+        else if(arg=="--performance")result.player.performance=true;
         else if(arg=="--cursor-mode" && i+1<argc) {
             std::string mode=argv[++i];
             if(mode=="host")result.cursorMode=CursorMode::host;

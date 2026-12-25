@@ -10,6 +10,7 @@ public:
     ~Renderer();
     ID3D11Device* device() const;
     void resetFormat();
+    bool waitForFrame(DWORD timeout);
     bool render(IMFSample*, unsigned width, unsigned height, const std::string& snapshot);
 private:
     struct Impl;

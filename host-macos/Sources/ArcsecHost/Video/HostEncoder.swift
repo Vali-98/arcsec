@@ -33,10 +33,11 @@ extension Host {
         log("H.264 encoder ready (hardware acceleration required)")
     }
 
-    func encode(_ image: CVPixelBuffer) {
+    func encode(_ image: CVPixelBuffer, capturedAt: UInt64 = FramePerformance.now()) {
         guard !configuring, connection?.state == .ready, configuredConnection === connection, let encoder else { return }
-        guard !busy else { skipped += 1; pendingCapture = image; return }
+        guard !busy else { skipped += 1; pendingCapture = image; pendingCaptureAt = capturedAt; return }
         busy = true
+        if performanceEnabled { performance.capture = capturedAt; performance.started = FramePerformance.now() }
         let props: CFDictionary? = forceKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         forceKey = false
         let pts = CMTime(value: Int64(sequence), timescale: 60)
@@ -46,6 +47,7 @@ extension Host {
     }
     func encoded(_ status: OSStatus, _ sample: CMSampleBuffer?, generation: Int) {
         guard generation == encoderGeneration else { return }
+        if performanceEnabled { performance.encoded = FramePerformance.now() }
         guard status == noErr, let sample, let block = sample.dataBuffer,
               let format = sample.formatDescription, let client = connection, client.state == .ready else {
             busy = false; forceKey = true; return
@@ -79,8 +81,10 @@ extension Host {
         var size = UInt32(payload.count).bigEndian
         withUnsafeBytes(of: &size) { packet.append(contentsOf: $0) }
         packet.append(payload)
+        if performanceEnabled { packet = performance.packet(skipped: skipped) + packet }
         client.send(content: packet, completion: .contentProcessed { [weak self] error in
             guard let self else { return }
+            self.queue.async {
             guard generation == self.encoderGeneration else { return }
             self.busy = false
             if let error { log("Send failed: \(error)"); client.cancel(); return }
@@ -91,7 +95,8 @@ extension Host {
             }
             if let image = self.pendingCapture {
                 self.pendingCapture = nil
-                self.encode(image)
+                self.encode(image, capturedAt: self.pendingCaptureAt)
+            }
             }
         })
     }

@@ -142,6 +142,14 @@ void Canvas::icon(std::wstring_view kind, Rect r, unsigned rgb)
         line(x(7), y(12), x(12), y(head), rgb, 1.5f);
         line(x(12), y(head), x(17), y(12), rgb, 1.5f);
     }
+    else if (kind == L"performance")
+    {
+        line(x(3),y(19),x(21),y(19),rgb,1.5f);
+        line(x(3),y(19),x(3),y(4),rgb,1.5f);
+        line(x(5),y(15),x(10),y(10),rgb,2);
+        line(x(10),y(10),x(14),y(13),rgb,2);
+        line(x(14),y(13),x(21),y(5),rgb,2);
+    }
     else if (kind == L"settings")
     {
         brush->SetColor(color(rgb));
@@ -180,6 +188,8 @@ void Canvas::logo(Rect rect)
     if (logoImage)
         target->DrawBitmap(logoImage.Get(), rect.d2d());
 }
+void Canvas::pushClip(Rect rect){target->PushAxisAlignedClip(rect.d2d(),D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);}
+void Canvas::popClip(){target->PopAxisAlignedClip();}
 void Canvas::image(ID2D1Bitmap *bitmap, Rect rect)
 {
     if (bitmap)

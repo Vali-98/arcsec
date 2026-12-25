@@ -14,6 +14,7 @@ enum Action
     menuHandle,
     pairAction,
     refreshConnection,
+    developmentNav,
     cursorHost = 20,
     cursorClient,
     cursorScaled,

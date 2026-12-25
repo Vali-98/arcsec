@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <algorithm>
+#include <chrono>
 Connection::Connection(int port):Connection(ConnectionOptions{L"127.0.0.1",static_cast<unsigned>(port)}) {}
 Connection::Connection(const ConnectionOptions& options) {
     WSADATA data{};
@@ -47,6 +48,7 @@ Connection::Connection(const ConnectionOptions& options) {
     if(!sendBytes(authentication))throw std::runtime_error("Authentication connection closed");
     std::vector<unsigned char> response; HostStatus status;
     if(!receiveVideo(response) || !readHostStatus(response,status) || status.error)throw std::runtime_error("Host rejected authentication. Pair this device again.");
+    hostPerformance=status.message.find("performance-v1")!=std::string::npos;
     } catch(...) {
         tls.reset(); if(socket!=INVALID_SOCKET)closesocket(socket); WSACleanup(); throw;
     }
@@ -56,13 +58,15 @@ void Connection::shutdown() { ::shutdown(socket, SD_BOTH); }
 bool Connection::receive(void* output, size_t size) {
     return tls->receive(output,size);
 }
-bool Connection::receiveVideo(std::vector<unsigned char>& output) {
+bool Connection::receiveVideo(std::vector<unsigned char>& output, uint32_t* bodyReadUs) {
     uint32_t length;
     if (!receive(&length, sizeof(length))) return false;
     length = ntohl(length);
     if (!length || length > 16 * 1024 * 1024) throw std::runtime_error("Invalid video packet length");
     output.resize(length);
+    auto start = bodyReadUs ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (!receive(output.data(), output.size())) return false;
+    if(bodyReadUs)*bodyReadUs=static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count());
     return true;
 }
 bool Connection::sendBytes(std::span<const unsigned char> bytes) {
